@@ -1,6 +1,6 @@
 # ♻️ Reloop Plus
 
-> **AI-Powered Circular Economy Platform for Resale, Repair & Recycling**
+> **AI-Powered Circular Economy Decision Platform for Resale, Repair & Recycling**
 
 Reloop Plus is an AI-powered circular economy platform that helps households decide what to do with unused, old, or broken products. By describing items in natural language, users receive AI-driven advisory recommendations to **Resell**, **Repair**, or **Recycle**. The final action is decided by the user and tracked through custom circular timelines, backed by persistent database storage, role-based JWT authentication, and worker panels.
 
@@ -17,7 +17,7 @@ Households often accumulate unused or damaged products because they are unsure w
 
 ### The Solution
 Reloop Plus acts as an intelligent decision-support platform. Users describe their unused item in natural language, and the AI analyzes the input to recommend one of three actions:
-- 💰 **Resale:** Recover value from usable items by listing them on a global marketplace.
+- 💰 **Resell:** Recover value from usable items by listing them on a global marketplace.
 - 🔧 **Repair:** Extend the product's useful life by matching it with specialized repair technicians.
 - ♻️ **Recycle:** Recover valuable raw materials responsibly through certified recycling centers.
 
@@ -39,8 +39,9 @@ Reloop Plus acts as an intelligent decision-support platform. Users describe the
 
 The interface has been redesigned to avoid generic admin dashboard layouts. It uses:
 - **Colors:** Deep Forest Green (`#1b4332`), Leaf Green (`#2d6a4f`), Sage Green (`#40916c`), Warm Ivory Background (`#faf8f5`), and Sand borders.
-- **Components:** Generous whitespace, card shadows, rounded corners, subtle progress indicators, and sustainability icons.
-- **Navigation Tabs:** Home, My Items, Resale Hub, Repair, Recycle, Activity Log, Profile.
+- **Components:** Generous whitespace, card shadows, rounded hover translations (`transform: translateY(-4px)`), subtle progress indicators, and sustainability icons.
+- **Navigation Tabs:** Home, My Items, Resale Hub, Repair, Recycle, Activity Log, Profile (with circular badges and rank meters).
+- **Responsive Drawer:** Features a sliding sidebar overlay menu on mobile and tablet screens, complete with accessible close buttons.
 
 ---
 
@@ -53,15 +54,15 @@ The interface has been redesigned to avoid generic admin dashboard layouts. It u
 - AI is advisory only — the final decision always belongs to the user.
 
 ### 🏠 User Module
-- **Authentication:** User Registration & login.
+- **Authentication:** User Registration (with email regex checks and 6+ character password limits) & login.
 - **Dashboard Navigation:**
-  - **Home:** Submit item and view AI recommendation card.
+  - **Home:** Submit item and view AI recommendation card with confidence bar.
   - **My Items:** Track active items and their statuses.
-  - **Resale Hub:** Browse marketplace, view bids, list items, and manage offers.
+  - **Resale Hub:** Browse marketplace, filter by categories, search keywords, sort lists, and accept bids.
   - **Repair:** Select repairer, submit tickets, and track timeline status.
   - **Recycle:** List scrap materials and choose between responsible recycle vs cash back.
   - **Activity Log:** View history logs and simulated payment records.
-  - **Profile:** Access user credentials and environmental stats.
+  - **Profile:** Access user credentials and environmental rank stats.
 
 ### 💰 Resale Marketplace
 - **Marketplace Browsing:** Find listings belonging to other users.
@@ -73,6 +74,7 @@ The interface has been redesigned to avoid generic admin dashboard layouts. It u
 ### 🔧 Repair & Recycle Timelines
 - **Repair Status Timeline:** Track ticket progression through `PENDING` ➔ `ACCEPTED` ➔ `IN_PROGRESS` ➔ `COMPLETED`.
 - **Recycle Circular Journey:** Track recycling progression through `Collection` ➔ `Sorting` ➔ `Processing` ➔ `Material Recovery`.
+- **Responsive Connectors:** Timelines automatically switch to vertical stacking on mobile screens to maintain legibility.
 - **Worker Dashboards:** Specialized worker dashboards for Repairers and Recyclers to accept pending jobs and update progress.
 
 ---
@@ -120,6 +122,7 @@ User Chooses Action
       ▼               ▼               ▼
    Resell         Repair          Recycle
       │               │               │
+      ▼               ▼               ▼
 Marketplace      Repair Jobs     Recycler Jobs
       │               │               │
 Workers/Buyers   Repair Worker   Recycler
@@ -213,7 +216,15 @@ node scripts/seed.js
 
 ## 🧪 Testing and Verification
 
-### 1. Programmatic E2E Verification
+### 1. Functional Journey & Role Security Tests
+Verify role-based isolation (standard users blocked from worker available request lists, repair workers blocked from recycler queues), input length bounds, and state transition machine blocks:
+```bash
+cd backend
+node scripts/test-hardening.js
+node scripts/test-functional-journey.js
+```
+
+### 2. Programmatic E2E Verification
 Verify all circular economy workflows, self-bidding constraints, and database transactions with the automated script:
 ```bash
 cd backend
@@ -225,9 +236,6 @@ The test verifies:
 - Sellers are blocked from bidding on their own listings.
 - Out-of-bounds bids (e.g., below minimum or current highest bid) are rejected.
 - Bid acceptance updates listings to `SOLD` and hides them from the active marketplace.
-
-### 2. REST Client Testing
-You can use the VS Code REST Client extension on [req.http](file:///c:/Users/chait/OneDrive/Desktop/reloop-hack/req.http) to verify individual routes.
 
 ---
 

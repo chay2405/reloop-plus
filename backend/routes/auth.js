@@ -1,8 +1,11 @@
 import { Router } from 'express';
 import bcrypt from 'bcrypt';
 import jwt from 'jsonwebtoken';
+import dotenv from 'dotenv';
 import User from '../models/User.js';
 import Worker from '../models/Worker.js';
+
+dotenv.config();
 
 const router = Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'reloop_plus_secret_key_12345';
@@ -17,6 +20,15 @@ router.post('/register', async (req, res) => {
   }
 
   const normalized = String(email).trim().toLowerCase();
+  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+  if (!emailRegex.test(normalized)) {
+    return res.status(400).json({ success: false, message: 'Please provide a valid email address' });
+  }
+
+  if (String(password).length < 6) {
+    return res.status(400).json({ success: false, message: 'Password must be at least 6 characters long' });
+  }
 
   try {
     const existing = await User.findOne({ email: normalized });
@@ -38,7 +50,7 @@ router.post('/register', async (req, res) => {
     if (role === 'WORKER') {
       await Worker.create({
         userId: user._id,
-        workerType: workerType || 'REPAIRER', // default to REPAIRER, but can be passed
+        workerType: workerType || 'REPAIRER',
         name: name || normalized.split('@')[0],
         phone: phone || '',
         address: address || '',

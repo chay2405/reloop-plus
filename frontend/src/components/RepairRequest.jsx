@@ -74,39 +74,37 @@ export default function RepairRequest({ user, item, aiResult, onDone }) {
     const currentIndex = stepsOrder.indexOf(currentStatus);
     const targetIndex = stepsOrder.indexOf(targetStatus);
     
-    if (currentIndex >= targetIndex) return 'step-active';
-    return 'step-pending';
+    if (currentIndex >= targetIndex) return 'timeline-step active';
+    return 'timeline-step';
   }
 
   return (
-    <div className="repair-request-panel" style={{ display: 'grid', gap: '2rem', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }}>
+    <div className="repair-request-panel animate-fade-in" style={{ display: 'grid', gap: '2rem', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }}>
       
       {/* Column 1: Submit Repair Ticket */}
       <section className="section" style={{ backgroundColor: 'var(--color-surface)', padding: '1.5rem', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)' }}>
-        <h2 style={{ color: 'var(--color-primary)', borderBottom: '2px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1rem' }}>🔧 Request Repair Service</h2>
+        <h2 style={{ color: 'var(--color-primary)', borderBottom: '2px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1.25rem' }}>🔧 Request Repair Service</h2>
         
-        {error && <div className="error-message" style={{ color: 'var(--color-danger)', backgroundColor: 'rgba(158, 42, 43, 0.1)', padding: '0.75rem', borderRadius: 'var(--radius-sm)', marginBottom: '1rem' }}>{error}</div>}
-        {success && <div className="success-message" style={{ color: 'var(--color-primary-light)', backgroundColor: 'var(--color-surface-alt)', padding: '0.75rem', borderRadius: 'var(--radius-sm)', marginBottom: '1rem' }}>{success}</div>}
+        {error && <div className="status-badge status-rejected" style={{ display: 'block', padding: '0.75rem', marginBottom: '1.25rem', textTransform: 'none', letterSpacing: 'normal', borderRadius: 'var(--radius-md)' }}>{error}</div>}
+        {success && <div className="status-badge status-completed" style={{ display: 'block', padding: '0.75rem', marginBottom: '1.25rem', textTransform: 'none', letterSpacing: 'normal', borderRadius: 'var(--radius-md)' }}>{success}</div>}
 
-        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: '1rem' }}>
-          <label style={{ display: 'grid', gap: '0.5rem', fontWeight: '500' }}>
-            Problem Description
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+          <div className="form-group">
+            <label>Problem Description</label>
             <textarea
               placeholder="Describe what is broken and needs to be fixed..."
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               rows={3}
               required
-              style={{ padding: '0.5rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', outline: 'none', resize: 'vertical' }}
             />
-          </label>
+          </div>
 
-          <label style={{ display: 'grid', gap: '0.5rem', fontWeight: '500' }}>
-            Choose a Repairer
+          <div className="form-group">
+            <label>Choose a Repairer</label>
             <select
               value={selectedRepairer || ''}
               onChange={(e) => setSelectedRepairer(e.target.value || null)}
-              style={{ padding: '0.5rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', outline: 'none', backgroundColor: 'var(--color-surface)' }}
             >
               <option value="">— Select Available Worker (Optional) —</option>
               {repairers.map((r) => (
@@ -115,39 +113,48 @@ export default function RepairRequest({ user, item, aiResult, onDone }) {
                 </option>
               ))}
             </select>
-          </label>
+          </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
-            <label style={{ display: 'grid', gap: '0.5rem', fontWeight: '500' }}>
-              Service Type
+            <div className="form-group">
+              <label>Service Type</label>
               <select
                 value={serviceType}
                 onChange={(e) => setServiceType(e.target.value)}
-                style={{ padding: '0.5rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', outline: 'none', backgroundColor: 'var(--color-surface)' }}
               >
                 <option value="ON_SITE">At My Home (On-Site)</option>
                 <option value="WORKSHOP">Drop at Workshop</option>
               </select>
-            </label>
+            </div>
             
-            <label style={{ display: 'grid', gap: '0.5rem', fontWeight: '500' }}>
-              Your Location
+            <div className="form-group">
+              <label>Your Location</label>
               <input
                 type="text"
                 placeholder="e.g. Earthy Lane"
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
-                style={{ padding: '0.5rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', outline: 'none' }}
               />
-            </label>
+            </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-            <button type="submit" disabled={loading} style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-surface)', border: 'none', padding: '0.6rem 1.2rem', borderRadius: 'var(--radius-md)', fontWeight: '600', cursor: 'pointer', flex: '1' }}>
+          <div style={{ display: 'flex', gap: '1rem', marginTop: '1rem' }}>
+            <button 
+              type="submit" 
+              disabled={loading} 
+              className="btn-lg btn-primary"
+              style={{ flex: '1', justifyContent: 'center' }}
+            >
+              {loading ? <span className="spinner"></span> : null}
               {loading ? 'Submitting…' : 'Submit Repair Request'}
             </button>
             {item && (
-              <button type="button" onClick={onDone} style={{ backgroundColor: 'none', border: '1px solid var(--color-border)', color: 'var(--color-text-secondary)', padding: '0.6rem 1.2rem', borderRadius: 'var(--radius-md)', cursor: 'pointer' }}>
+              <button 
+                type="button" 
+                onClick={onDone} 
+                className="btn-lg btn-secondary"
+                style={{ justifyContent: 'center' }}
+              >
                 Back
               </button>
             )}
@@ -157,38 +164,42 @@ export default function RepairRequest({ user, item, aiResult, onDone }) {
 
       {/* Column 2: Status Timelines */}
       <section className="section" style={{ backgroundColor: 'var(--color-surface)', padding: '1.5rem', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)' }}>
-        <h2 style={{ color: 'var(--color-primary)', borderBottom: '2px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1rem' }}>🔧 Repair Status Timeline</h2>
+        <h2 style={{ color: 'var(--color-primary)', borderBottom: '2px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1.25rem' }}>🔧 Repair Status Timeline</h2>
         {myRepairs.length === 0 ? (
-          <p className="muted" style={{ padding: '1rem 0' }}>No active repair request history.</p>
+          <div className="empty-state" style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--color-text-muted)' }}>
+            No active repair request history.
+          </div>
         ) : (
           <ul style={{ listStyle: 'none', padding: '0', display: 'grid', gap: '1.5rem' }}>
             {myRepairs.map((rep) => (
               <li key={rep.id} style={{ border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg)', padding: '1.25rem', backgroundColor: 'var(--color-background)' }}>
                 <p style={{ margin: '0 0 0.25rem 0', fontWeight: '600', fontSize: '1rem' }}>{rep.description}</p>
-                <p style={{ margin: '0 0 1rem 0', fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
+                <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
                   Assigned Worker: {rep.workerName || 'Waiting to be accepted'} {rep.estimatedCost > 0 && `· Cost: ₹${rep.estimatedCost}`}
                 </p>
 
                 {/* Timeline UI */}
-                <div className="repair-timeline" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.75rem', position: 'relative' }}>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', flex: '1', zIndex: '1' }}>
-                    <span style={{ fontSize: '1.25rem' }}>📝</span>
-                    <span className={getTimelineStepClass(rep.status, 'PENDING')} style={{ fontWeight: '600' }}>Requested</span>
+                <div className="timeline-stepper">
+                  <div className="timeline-line"></div>
+                  
+                  <div className={getTimelineStepClass(rep.status, 'PENDING')}>
+                    <span className="timeline-dot">1</span>
+                    <span style={{ fontWeight: '600' }}>Requested</span>
                   </div>
-                  <div style={{ flex: '1', height: '2px', backgroundColor: 'var(--color-border)', margin: '0 -0.5rem', transform: 'translateY(-10px)' }}></div>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', flex: '1', zIndex: '1' }}>
-                    <span style={{ fontSize: '1.25rem' }}>🤝</span>
-                    <span className={getTimelineStepClass(rep.status, 'ACCEPTED')} style={{ fontWeight: '600' }}>Accepted</span>
+                  
+                  <div className={getTimelineStepClass(rep.status, 'ACCEPTED')}>
+                    <span className="timeline-dot">2</span>
+                    <span style={{ fontWeight: '600' }}>Accepted</span>
                   </div>
-                  <div style={{ flex: '1', height: '2px', backgroundColor: 'var(--color-border)', margin: '0 -0.5rem', transform: 'translateY(-10px)' }}></div>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', flex: '1', zIndex: '1' }}>
-                    <span style={{ fontSize: '1.25rem' }}>🛠️</span>
-                    <span className={getTimelineStepClass(rep.status, 'IN_PROGRESS')} style={{ fontWeight: '600' }}>In Progress</span>
+                  
+                  <div className={getTimelineStepClass(rep.status, 'IN_PROGRESS')}>
+                    <span className="timeline-dot">3</span>
+                    <span style={{ fontWeight: '600' }}>In Progress</span>
                   </div>
-                  <div style={{ flex: '1', height: '2px', backgroundColor: 'var(--color-border)', margin: '0 -0.5rem', transform: 'translateY(-10px)' }}></div>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.25rem', flex: '1', zIndex: '1' }}>
-                    <span style={{ fontSize: '1.25rem' }}>✅</span>
-                    <span className={getTimelineStepClass(rep.status, 'COMPLETED')} style={{ fontWeight: '600' }}>Completed</span>
+                  
+                  <div className={getTimelineStepClass(rep.status, 'COMPLETED')}>
+                    <span className="timeline-dot">4</span>
+                    <span style={{ fontWeight: '600' }}>Completed</span>
                   </div>
                 </div>
               </li>

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { authenticateUser } from '../middleware/auth.js';
 import Item from '../models/Item.js';
 import Worker from '../models/Worker.js';
@@ -14,17 +15,31 @@ router.get('/requests', authenticateUser, async (req, res) => {
   const { userId, workerId, status } = req.query;
   const filter = {};
 
-  if (userId) filter.userId = userId;
-  if (workerId) {
-    const w = await Worker.findOne({
-      $or: [
-        { userId: mongoose.Types.ObjectId.isValid(workerId) ? workerId : null },
-        { _id: mongoose.Types.ObjectId.isValid(workerId) ? workerId : null }
-      ]
-    });
-    if (w) filter.workerId = w._id;
-    else filter.workerId = workerId;
+  if (userId) {
+    if (!userId.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(400).json({ success: false, message: 'Invalid userId format' });
+    }
+    filter.userId = userId;
   }
+  
+  if (workerId) {
+    if (!workerId.match(/^[0-9a-fA-F]{24}$/)) {
+      return res.status(400).json({ success: false, message: 'Invalid workerId format' });
+    }
+    try {
+      const w = await Worker.findOne({
+        $or: [
+          { userId: workerId },
+          { _id: workerId }
+        ]
+      });
+      if (w) filter.workerId = w._id;
+      else filter.workerId = workerId;
+    } catch (e) {
+      return res.status(400).json({ success: false, message: 'Error querying worker profile' });
+    }
+  }
+  
   if (status) filter.status = status;
 
   try {
@@ -60,9 +75,15 @@ router.get('/requests', authenticateUser, async (req, res) => {
   }
 });
 
-// Fetch available recycling requests for recyclers
+// Fetch available recycling requests for recyclers (Worker only)
 router.get('/requests/available', authenticateUser, async (req, res) => {
   try {
+    // Authorization check: Only workers with role WORKER and workerType RECYCLER can view this queue
+    const worker = await Worker.findOne({ userId: req.user.id });
+    if (!worker || worker.workerType !== 'RECYCLER') {
+      return res.status(403).json({ success: false, message: 'Access denied: Only recycling workers can view available requests' });
+    }
+
     const list = await RecycleRequest.find({ status: 'PENDING' })
       .populate('userId', 'email')
       .sort({ createdAt: -1 });
@@ -90,13 +111,21 @@ router.get('/requests/available', authenticateUser, async (req, res) => {
 // Create recycle request (User only)
 router.post('/requests', authenticateUser, async (req, res) => {
   const { itemId, description, workerId, choice, location, materialType } = req.body || {};
-  if (!description) {
+  if (!description || typeof description !== 'string' || !description.trim()) {
     return res.status(400).json({ success: false, message: 'Description is required' });
+  }
+
+  if (itemId && !itemId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid itemId format' });
+  }
+
+  if (workerId && !workerId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid workerId format' });
   }
 
   try {
     let resolvedItemId = itemId;
-    let finalDescription = description;
+    let finalDescription = description.trim();
     let finalMaterialType = materialType || 'Other';
 
     if (itemId) {
@@ -111,7 +140,7 @@ router.post('/requests', authenticateUser, async (req, res) => {
     } else {
       const newItem = await Item.create({
         ownerId: req.user.id,
-        description: description,
+        description: finalDescription,
         selectedAction: 'RECYCLE'
       });
       resolvedItemId = newItem._id;
@@ -121,9 +150,9 @@ router.post('/requests', authenticateUser, async (req, res) => {
     if (choice === 'VALUE') {
       if (workerId) {
         const worker = await Worker.findById(workerId);
-        if (worker) estimatedValue = worker.estimatedValue || Math.round(50 + Math.random() * 450); // in INR
+        if (worker) estimatedValue = worker.estimatedValue || 200;
       } else {
-        estimatedValue = Math.round(50 + Math.random() * 450);
+        estimatedValue = 200;
       }
     }
 
@@ -139,7 +168,6 @@ router.post('/requests', authenticateUser, async (req, res) => {
       status: 'PENDING'
     });
 
-    // Record activity
     await Activity.create({
       userId: req.user.id,
       type: 'RECYCLE_REQUEST',
@@ -180,6 +208,9 @@ router.post('/requests', authenticateUser, async (req, res) => {
 // Worker accepts recycle request (Worker only)
 router.post('/requests/:id/accept', authenticateUser, async (req, res) => {
   const requestId = req.params.id;
+  if (!requestId || !requestId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid request ID format' });
+  }
 
   try {
     const worker = await Worker.findOne({ userId: req.user.id });
@@ -201,13 +232,11 @@ router.post('/requests/:id/accept', authenticateUser, async (req, res) => {
     request.updatedAt = new Date();
     await request.save();
 
-    // User Notification
     await Notification.create({
       userId: request.userId,
       message: `Your recycling request for "${request.description}" was accepted by recycler ${worker.name}.`
     });
 
-    // Activities
     await Activity.create({
       userId: request.userId,
       type: 'RECYCLE_ACCEPTED',
@@ -245,6 +274,10 @@ router.patch('/requests/:id/status', authenticateUser, async (req, res) => {
   const { status } = req.body || {};
   const allowed = ['ACCEPTED', 'COLLECTED', 'PROCESSING', 'COMPLETED', 'CANCELLED'];
 
+  if (!requestId || !requestId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid request ID format' });
+  }
+
   if (!allowed.includes(status)) {
     return res.status(400).json({ success: false, message: 'Invalid recycling status update' });
   }
@@ -262,6 +295,21 @@ router.patch('/requests/:id/status', authenticateUser, async (req, res) => {
 
     if (String(request.workerId) !== String(worker._id)) {
       return res.status(403).json({ success: false, message: 'You are not the assigned recycler for this request' });
+    }
+
+    // State Machine Guards
+    if (['COMPLETED', 'CANCELLED'].includes(request.status)) {
+      return res.status(400).json({ success: false, message: `Cannot modify a job that is already ${request.status.toLowerCase()}` });
+    }
+
+    const statusWorkflow = {
+      'ACCEPTED': ['COLLECTED', 'PROCESSING', 'COMPLETED', 'CANCELLED'],
+      'COLLECTED': ['PROCESSING', 'COMPLETED', 'CANCELLED'],
+      'PROCESSING': ['COMPLETED', 'CANCELLED']
+    };
+    const allowedNext = statusWorkflow[request.status];
+    if (allowedNext && !allowedNext.includes(status)) {
+      return res.status(400).json({ success: false, message: `Cannot transition status from ${request.status} to ${status}` });
     }
 
     request.status = status;
@@ -282,12 +330,11 @@ router.patch('/requests/:id/status', authenticateUser, async (req, res) => {
       details: { requestId: request._id, status }
     });
 
-    // If completed and choice is VALUE, trigger simulated payment (Worker pays user)
     if (status === 'COMPLETED' && request.userChoice === 'RECEIVE_ESTIMATED_VALUE' && request.estimatedValue > 0) {
       await Transaction.create({
         requestId: request._id,
-        buyerId: request.userId, // user receives money
-        sellerId: req.user.id, // worker pays money
+        buyerId: request.userId,
+        sellerId: req.user.id,
         amount: request.estimatedValue,
         type: 'RECYCLE',
         status: 'SIMULATED'

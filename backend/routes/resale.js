@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import mongoose from 'mongoose';
 import { authenticateUser } from '../middleware/auth.js';
 import Item from '../models/Item.js';
 import ResaleListing from '../models/ResaleListing.js';
@@ -55,8 +56,20 @@ router.get('/marketplace', authenticateUser, async (req, res) => {
 // List an item for resale
 router.post('/items', authenticateUser, async (req, res) => {
   const { itemId, title, description, minimumBid, category, condition } = req.body || {};
-  if (!description || minimumBid == null) {
+  if (!description || typeof description !== 'string' || !description.trim() || minimumBid == null) {
     return res.status(400).json({ success: false, message: 'Description and minimum bid are required' });
+  }
+
+  const bidVal = Number(minimumBid);
+  if (isNaN(bidVal) || bidVal < 0) {
+    return res.status(400).json({ success: false, message: 'Minimum bid must be a positive number' });
+  }
+  if (bidVal > 10000000) {
+    return res.status(400).json({ success: false, message: 'Minimum bid is too high (Maximum ₹10,000,000)' });
+  }
+
+  if (itemId && !itemId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid itemId format' });
   }
 
   try {
@@ -64,7 +77,6 @@ router.post('/items', authenticateUser, async (req, res) => {
     let categoryVal = category;
     let conditionVal = condition;
 
-    // Check if the item exists, or create a new Item record if not provided
     if (itemId) {
       const existingItem = await Item.findOne({ _id: itemId, ownerId: req.user.id });
       if (!existingItem) {
@@ -77,7 +89,7 @@ router.post('/items', authenticateUser, async (req, res) => {
     } else {
       const newItem = await Item.create({
         ownerId: req.user.id,
-        description: description,
+        description: description.trim(),
         category: category || 'Other',
         condition: condition || 'Good',
         selectedAction: 'RESALE'
@@ -88,16 +100,15 @@ router.post('/items', authenticateUser, async (req, res) => {
     const listing = await ResaleListing.create({
       itemId: resolvedItemId,
       sellerId: req.user.id,
-      title: title || 'Resale Item',
-      description: description,
+      title: (title || 'Resale Item').trim().slice(0, 200),
+      description: description.trim(),
       category: categoryVal || 'Other',
       condition: conditionVal || 'Good',
-      minimumBid: Number(minimumBid) || 0,
+      minimumBid: bidVal,
       highestBid: 0,
       status: 'AVAILABLE'
     });
 
-    // Record activity
     await Activity.create({
       userId: req.user.id,
       type: 'RESALE_LISTING',
@@ -171,12 +182,21 @@ router.post('/bid', authenticateUser, async (req, res) => {
   const { itemId, listingId, amount } = req.body || {};
   const bidAmount = Number(amount);
 
-  if (!bidAmount || bidAmount <= 0) {
+  if (isNaN(bidAmount) || bidAmount <= 0) {
     return res.status(400).json({ success: false, message: 'A valid bid amount is required' });
+  }
+  if (bidAmount > 10000000) {
+    return res.status(400).json({ success: false, message: 'Bid amount is too high (Maximum ₹10,000,000)' });
+  }
+
+  if (listingId && !listingId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid listingId format' });
+  }
+  if (itemId && !itemId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid itemId format' });
   }
 
   try {
-    // Find active listing by ID or associated itemId
     const query = listingId ? { _id: listingId } : { itemId: itemId };
     const listing = await ResaleListing.findOne({ ...query, status: 'AVAILABLE' }).populate('sellerId', 'email');
 
@@ -206,7 +226,6 @@ router.post('/bid', authenticateUser, async (req, res) => {
     listing.highestBid = bidAmount;
     await listing.save();
 
-    // Create activity for bidder
     await Activity.create({
       userId: req.user.id,
       type: 'BID_PLACED',
@@ -215,7 +234,6 @@ router.post('/bid', authenticateUser, async (req, res) => {
       details: { bidId: bid._id, listingId: listing._id, amount: bidAmount }
     });
 
-    // Create notification for seller
     await Notification.create({
       userId: listing.sellerId._id,
       message: `Your item "${listing.title}" received a new bid of ₹${bidAmount}.`
@@ -241,6 +259,16 @@ router.post('/bid', authenticateUser, async (req, res) => {
 router.post('/accept-bid', authenticateUser, async (req, res) => {
   const { itemId, listingId, bidId } = req.body || {};
 
+  if (listingId && !listingId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid listingId format' });
+  }
+  if (itemId && !itemId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid itemId format' });
+  }
+  if (!bidId || !bidId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid bidId format' });
+  }
+
   try {
     const query = listingId ? { _id: listingId } : { itemId: itemId };
     const listing = await ResaleListing.findOne(query);
@@ -262,25 +290,20 @@ router.post('/accept-bid', authenticateUser, async (req, res) => {
       return res.status(404).json({ success: false, message: 'Active bid not found' });
     }
 
-    // Accept this bid
     bid.status = 'ACCEPTED';
     await bid.save();
 
-    // Reject all other bids for this listing
     await Bid.updateMany(
       { listingId: listing._id, _id: { $ne: bid._id } },
       { status: 'REJECTED' }
     );
 
-    // Mark listing as SOLD
     listing.status = 'SOLD';
     listing.winningBidId = bid._id;
     await listing.save();
 
-    // Update item selected action
     await Item.updateOne({ _id: listing.itemId }, { selectedAction: 'RESALE' });
 
-    // Record Simulated Transaction
     await Transaction.create({
       listingId: listing._id,
       buyerId: bid.bidderId,
@@ -290,7 +313,6 @@ router.post('/accept-bid', authenticateUser, async (req, res) => {
       status: 'SIMULATED'
     });
 
-    // Record Activities
     await Activity.create({
       userId: req.user.id,
       type: 'BID_ACCEPTED',
@@ -307,7 +329,6 @@ router.post('/accept-bid', authenticateUser, async (req, res) => {
       details: { bidId: bid._id, amount: bid.amount }
     });
 
-    // Notification for Buyer
     await Notification.create({
       userId: bid.bidderId,
       message: `Your bid of ₹${bid.amount} for "${listing.title}" was accepted!`
@@ -330,6 +351,16 @@ router.post('/accept-bid', authenticateUser, async (req, res) => {
 // Reject bid (seller only)
 router.post('/reject-bid', authenticateUser, async (req, res) => {
   const { itemId, listingId, bidId } = req.body || {};
+
+  if (listingId && !listingId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid listingId format' });
+  }
+  if (itemId && !itemId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid itemId format' });
+  }
+  if (!bidId || !bidId.match(/^[0-9a-fA-F]{24}$/)) {
+    return res.status(400).json({ success: false, message: 'Invalid bidId format' });
+  }
 
   try {
     const query = listingId ? { _id: listingId } : { itemId: itemId };

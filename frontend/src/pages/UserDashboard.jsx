@@ -5,8 +5,7 @@ import { useNavigate } from 'react-router-dom';
 import { getRecommendation } from '../api/ai';
 import { getNotifications, markNotificationAsRead } from '../api/notifications';
 import { getMyItems } from '../api/resale';
-import { getActivityHistory, getTransactions } from '../api/activity';
-import { getWorkers } from '../api/workers';
+import { getActivityHistory, getTransactions, getHistoryTimeline } from '../api/activity';
 
 // Import Components
 import ItemInput from '../components/ItemInput';
@@ -35,6 +34,17 @@ export default function UserDashboard() {
   const [showNotifications, setShowNotifications] = useState(false);
   const notifRef = useRef(null);
 
+  // Sidebar mobile toggle
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  // Statistics counters
+  const [stats, setStats] = useState({
+    total: 0,
+    active: 0,
+    marketplace: 0,
+    completed: 0
+  });
+
   // Global Refresh Key to trigger updates in subcomponents
   const [refreshKey, setRefreshKey] = useState(0);
 
@@ -47,20 +57,37 @@ export default function UserDashboard() {
     }
   }, [navigate]);
 
-  // Load and refresh notifications
+  // Load and refresh notifications & stats
   useEffect(() => {
     if (!user) return;
     
-    function loadNotifications() {
+    function loadDashboardData() {
       getNotifications()
         .then(setNotifications)
         .catch(err => console.error('Notifications fetch failed:', err.message));
+        
+      Promise.all([
+        getHistoryTimeline(),
+        getMyItems()
+      ])
+        .then(([timeline, listings]) => {
+          const total = timeline?.length || 0;
+          const active = (timeline || []).filter(item => 
+            ['PENDING', 'ACCEPTED', 'IN_PROGRESS', 'COLLECTED', 'PROCESSING', 'ACTIVE'].includes(item.status)
+          ).length;
+          const marketplace = listings?.length || 0;
+          const completed = (timeline || []).filter(item => 
+            item.status === 'COMPLETED' || item.status === 'SOLD'
+          ).length;
+          setStats({ total, active, marketplace, completed });
+        })
+        .catch(err => console.error('Stats loading failed:', err.message));
     }
 
-    loadNotifications();
-    const interval = setInterval(loadNotifications, 5000);
+    loadDashboardData();
+    const interval = setInterval(loadDashboardData, 5000);
     return () => clearInterval(interval);
-  }, [user]);
+  }, [user, refreshKey]);
 
   // Handle notification dropdown outside click
   useEffect(() => {
@@ -90,8 +117,8 @@ export default function UserDashboard() {
       });
       setAiResult(result);
       setHomeStep('decision');
+      setRefreshKey(prev => prev + 1);
     } catch (err) {
-      // Fallback in case of server/AI API error
       setAiResult({
         itemId: null,
         decision: 'RECYCLE',
@@ -100,6 +127,7 @@ export default function UserDashboard() {
         source: 'FALLBACK'
       });
       setHomeStep('decision');
+      setRefreshKey(prev => prev + 1);
     }
   }
 
@@ -116,7 +144,6 @@ export default function UserDashboard() {
 
     setPrefillData(prefill);
     
-    // Switch to corresponding tab
     if (path === 'RESALE') {
       setActiveTab('resale-hub');
     } else if (path === 'REPAIR') {
@@ -138,6 +165,7 @@ export default function UserDashboard() {
     try {
       await markNotificationAsRead(id);
       setNotifications(prev => prev.filter(n => n._id !== id));
+      setRefreshKey(prev => prev + 1);
     } catch (err) {
       console.error('Mark notification read failed:', err.message);
     }
@@ -147,179 +175,279 @@ export default function UserDashboard() {
 
   return (
     <div className="user-dashboard">
-      {/* Premium Navigation Header */}
-      <header className="dashboard-header">
-        <div className="header-brand">
-          <span className="brand-logo-icon">♻️</span>
-          <h1>Reloop Plus</h1>
+      
+      {/* Sidebar Layout for Desktop */}
+      <aside className="dashboard-sidebar">
+        <div className="sidebar-logo">
+          <span>♻️</span>
+          <span>RELOOP+</span>
         </div>
         
-        <div className="header-actions">
-          {/* Notification Indicator dropdown */}
-          <div className="notification-wrapper" ref={notifRef}>
-            <button 
-              type="button" 
-              className={`notification-trigger ${unreadCount > 0 ? 'has-notifications' : ''}`}
-              onClick={() => setShowNotifications(!showNotifications)}
-            >
-              🔔 {unreadCount > 0 && <span className="notification-badge">{unreadCount}</span>}
+        <button 
+          className="mobile-nav-toggle"
+          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+        >
+          ☰
+        </button>
+
+        <ul className={`sidebar-menu ${mobileMenuOpen ? 'open' : ''}`}>
+          <li className="mobile-only-close" style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '1rem' }}>
+            <button type="button" onClick={() => setMobileMenuOpen(false)} style={{ background: 'none', border: 'none', color: '#fff', fontSize: '1.5rem', cursor: 'pointer' }}>✕</button>
+          </li>
+          <li>
+            <button className={`sidebar-link ${activeTab === 'home' ? 'active' : ''}`} onClick={() => { setActiveTab('home'); setMobileMenuOpen(false); }}>
+              🌱 Home
             </button>
-            
-            {showNotifications && (
-              <div className="notification-dropdown">
-                <h4>Notifications</h4>
-                {notifications.length === 0 ? (
-                  <p className="no-notifications">No new notifications</p>
-                ) : (
-                  <ul>
-                    {notifications.map((n) => (
-                      <li key={n._id} className={n.read ? 'read' : 'unread'} onClick={() => handleMarkRead(n._id)}>
-                        <p>{n.message}</p>
-                        <span className="time">{new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
-                      </li>
-                    ))}
-                  </ul>
+          </li>
+          <li>
+            <button className={`sidebar-link ${activeTab === 'my-items' ? 'active' : ''}`} onClick={() => { setActiveTab('my-items'); setMobileMenuOpen(false); }}>
+              📦 My Items
+            </button>
+          </li>
+          <li>
+            <button className={`sidebar-link ${activeTab === 'resale-hub' ? 'active' : ''}`} onClick={() => { setActiveTab('resale-hub'); setMobileMenuOpen(false); }}>
+              🛒 Resale Hub
+            </button>
+          </li>
+          <li>
+            <button className={`sidebar-link ${activeTab === 'repair' ? 'active' : ''}`} onClick={() => { setActiveTab('repair'); setMobileMenuOpen(false); }}>
+              🔧 Repair Request
+            </button>
+          </li>
+          <li>
+            <button className={`sidebar-link ${activeTab === 'recycle' ? 'active' : ''}`} onClick={() => { setActiveTab('recycle'); setMobileMenuOpen(false); }}>
+              ♻️ Recycle Request
+            </button>
+          </li>
+          <li>
+            <button className={`sidebar-link ${activeTab === 'activity' ? 'active' : ''}`} onClick={() => { setActiveTab('activity'); setMobileMenuOpen(false); }}>
+              📋 Activity Log
+            </button>
+          </li>
+          <li>
+            <button className={`sidebar-link ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => { setActiveTab('profile'); setMobileMenuOpen(false); }}>
+              👤 Profile
+            </button>
+          </li>
+        </ul>
+
+        <div className="sidebar-footer">
+          <p style={{ fontSize: '0.8rem', opacity: '0.6', overflow: 'hidden', textOverflow: 'ellipsis' }}>{user?.email}</p>
+          <button onClick={handleLogout} className="sidebar-link" style={{ marginTop: '0.5rem', color: 'var(--color-danger)' }}>
+            🚪 Log Out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Panel */}
+      <div className="dashboard-main">
+        <header className="dashboard-header">
+          <div className="header-brand">
+            <h1 style={{ textTransform: 'capitalize' }}>{activeTab.replace('-', ' ')} Service</h1>
+          </div>
+          
+          <div className="header-actions">
+            {/* Notification alert Dropdown */}
+            <div className="notifications-wrapper" ref={notifRef}>
+              <button 
+                type="button" 
+                className="bell-btn"
+                onClick={() => setShowNotifications(!showNotifications)}
+              >
+                🔔 {unreadCount > 0 && <span className="bell-badge">{unreadCount}</span>}
+              </button>
+              
+              {showNotifications && (
+                <div className="notifications-dropdown">
+                  <div className="notifications-dropdown-header">
+                    <span style={{ fontWeight: '700', fontSize: '0.9rem' }}>Alerts & Notifications</span>
+                    {unreadCount > 0 && <span className="status-badge status-pending">{unreadCount} New</span>}
+                  </div>
+                  <div className="notifications-list">
+                    {notifications.length === 0 ? (
+                      <p style={{ padding: '1.5rem', textAlign: 'center', color: 'var(--color-text-muted)', fontSize: '0.85rem' }}>No unread alerts.</p>
+                    ) : (
+                      notifications.map((n) => (
+                        <div 
+                          key={n._id} 
+                          className="notification-item unread" 
+                          onClick={() => handleMarkRead(n._id)}
+                          style={{ cursor: 'pointer' }}
+                        >
+                          <div style={{ flex: '1' }}>
+                            <p style={{ margin: '0 0 0.25rem 0', fontWeight: '500', lineHeight: '1.4' }}>{n.message}</p>
+                            <span style={{ fontSize: '0.7rem', color: 'var(--color-text-muted)' }}>
+                              {new Date(n.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <span style={{ fontSize: '0.85rem', fontWeight: '600', color: 'var(--color-text-secondary)' }} className="user-email">{user?.email}</span>
+            <button type="button" className="btn-lg btn-secondary" style={{ padding: '0.4rem 1rem', fontSize: '0.85rem' }} onClick={handleLogout}>Log out</button>
+          </div>
+        </header>
+
+        {/* Dashboard Content Workspace */}
+        <main className="dashboard-content animate-fade-in">
+          
+          {/* Stats Cards Row */}
+          {activeTab === 'home' && (
+            <div className="stats-grid">
+              <div className="stat-card">
+                <div className="stat-header">
+                  <span>Total Circular Items</span>
+                  <span>📦</span>
+                </div>
+                <div className="stat-value">{stats.total}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-header">
+                  <span>Active Requests</span>
+                  <span>⏳</span>
+                </div>
+                <div className="stat-value">{stats.active}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-header">
+                  <span>Marketplace Offers</span>
+                  <span>🛒</span>
+                </div>
+                <div className="stat-value">{stats.marketplace}</div>
+              </div>
+              <div className="stat-card">
+                <div className="stat-header">
+                  <span>Completed Cycles</span>
+                  <span>✅</span>
+                </div>
+                <div className="stat-value">{stats.completed}</div>
+              </div>
+            </div>
+          )}
+
+          {/* Tab Content Manager */}
+          {activeTab === 'home' && (
+            <>
+              <div className="analyzer-card">
+                <h2 className="analyzer-title">What can I do with my unused item?</h2>
+                <p className="analyzer-guide">Describe your item in natural language below. Reloop Intelligence will suggest whether to Resell, Repair, or Recycle it.</p>
+                
+                {homeStep === 'input' && (
+                  <ItemInput onSubmit={handleSubmitItem} />
+                )}
+                
+                {homeStep === 'decision' && aiResult && (
+                  <AIDecisionCard
+                    item={currentItem}
+                    result={aiResult}
+                    onChooseResale={() => handleChoosePath('RESALE')}
+                    onChooseRepair={() => handleChoosePath('REPAIR')}
+                    onChooseRecycle={() => handleChoosePath('RECYCLE')}
+                    onBack={handleResetHome}
+                  />
                 )}
               </div>
-            )}
-          </div>
+            </>
+          )}
 
-          <span className="user-email">{user?.email}</span>
-          <button type="button" className="logout-btn" onClick={handleLogout}>Log out</button>
-        </div>
-      </header>
-      
-      {/* Living Loop Main Navigation Tabs */}
-      <div className="dashboard-tabs">
-        <button className={`tab-button ${activeTab === 'home' ? 'active' : ''}`} onClick={() => setActiveTab('home')}>
-          🌱 Home
-        </button>
-        <button className={`tab-button ${activeTab === 'my-items' ? 'active' : ''}`} onClick={() => setActiveTab('my-items')}>
-          📦 My Items
-        </button>
-        <button className={`tab-button ${activeTab === 'resale-hub' ? 'active' : ''}`} onClick={() => setActiveTab('resale-hub')}>
-          🛒 Resale Hub
-        </button>
-        <button className={`tab-button ${activeTab === 'repair' ? 'active' : ''}`} onClick={() => setActiveTab('repair')}>
-          🔧 Repair
-        </button>
-        <button className={`tab-button ${activeTab === 'recycle' ? 'active' : ''}`} onClick={() => setActiveTab('recycle')}>
-          ♻️ Recycle
-        </button>
-        <button className={`tab-button ${activeTab === 'activity' ? 'active' : ''}`} onClick={() => setActiveTab('activity')}>
-          📋 Activity Log
-        </button>
-        <button className={`tab-button ${activeTab === 'profile' ? 'active' : ''}`} onClick={() => setActiveTab('profile')}>
-          👤 Profile
-        </button>
-      </div>
-
-      <main className="dashboard-main">
-        {/* Tab: HOME */}
-        {activeTab === 'home' && (
-          <>
-            <section className="dashboard-hero">
-              <h2>Give your unused things a second life.</h2>
-              <p>Describe an item and Reloop Intelligence will help you find its best next step.</p>
-            </section>
-            
-            {homeStep === 'input' && (
-              <section className="section">
-                <h2>Analyze My Item</h2>
-                <ItemInput onSubmit={handleSubmitItem} />
-              </section>
-            )}
-            
-            {homeStep === 'decision' && aiResult && (
-              <section className="section">
-                <AIDecisionCard
-                  item={currentItem}
-                  result={aiResult}
-                  onChooseResale={() => handleChoosePath('RESALE')}
-                  onChooseRepair={() => handleChoosePath('REPAIR')}
-                  onChooseRecycle={() => handleChoosePath('RECYCLE')}
-                  onBack={handleResetHome}
-                />
-              </section>
-            )}
-          </>
-        )}
-
-        {/* Tab: MY ITEMS */}
-        {activeTab === 'my-items' && (
-          <section className="section">
+          {activeTab === 'my-items' && (
             <HistorySection user={user} refreshKey={refreshKey} />
-          </section>
-        )}
+          )}
 
-        {/* Tab: RESALE HUB */}
-        {activeTab === 'resale-hub' && (
-          <section className="section">
-            {prefillData ? (
-              <ResaleHub
-                user={user}
-                item={prefillData}
-                aiResult={prefillData.aiResult}
-                onDone={handleResetHome}
-              />
-            ) : (
-              <MarketplaceSection 
-                user={user} 
-                refreshKey={refreshKey}
-                onBidPlaced={() => setRefreshKey(prev => prev + 1)}
-              />
-            )}
-          </section>
-        )}
+          {activeTab === 'resale-hub' && (
+            <div>
+              {prefillData ? (
+                <ResaleHub
+                  user={user}
+                  item={prefillData}
+                  aiResult={prefillData.aiResult}
+                  onDone={handleResetHome}
+                />
+              ) : (
+                <MarketplaceSection 
+                  user={user} 
+                  refreshKey={refreshKey}
+                  onBidPlaced={() => setRefreshKey(prev => prev + 1)}
+                />
+              )}
+            </div>
+          )}
 
-        {/* Tab: REPAIR */}
-        {activeTab === 'repair' && (
-          <section className="section">
+          {activeTab === 'repair' && (
             <RepairRequest
               user={user}
               item={prefillData}
               aiResult={prefillData?.aiResult}
               onDone={handleResetHome}
             />
-          </section>
-        )}
+          )}
 
-        {/* Tab: RECYCLE */}
-        {activeTab === 'recycle' && (
-          <section className="section">
+          {activeTab === 'recycle' && (
             <RecycleRequest
               user={user}
               item={prefillData}
               aiResult={prefillData?.aiResult}
               onDone={handleResetHome}
             />
-          </section>
-        )}
+          )}
 
-        {/* Tab: ACTIVITY LOG */}
-        {activeTab === 'activity' && (
-          <section className="section">
+          {activeTab === 'activity' && (
             <HistorySection user={user} refreshKey={refreshKey} showFullActivities={true} />
-          </section>
-        )}
+          )}
 
-        {/* Tab: PROFILE */}
-        {activeTab === 'profile' && (
-          <section className="section profile-section" style={{ maxWidth: '600px', margin: '0 auto', backgroundColor: 'var(--color-surface)', padding: '2rem', borderRadius: 'var(--radius-lg)', boxShadow: 'var(--shadow-md)' }}>
-            <h2 style={{ color: 'var(--color-primary)', borderBottom: '2px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1.5rem' }}>👤 User Profile</h2>
-            <div className="profile-details" style={{ display: 'grid', gap: '1rem', fontSize: '1rem' }}>
-              <p><strong>Name:</strong> {user?.name || 'Standard User'}</p>
-              <p><strong>Email Address:</strong> {user?.email}</p>
-              <p><strong>User Role:</strong> {user?.role}</p>
-              <p><strong>Status:</strong> Persistent Session Secured (JWT)</p>
-              <div style={{ padding: '1rem', backgroundColor: 'var(--color-background)', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', marginTop: '1rem' }}>
-                <h4 style={{ margin: '0 0 0.5rem 0', color: 'var(--color-primary-light)' }}>🌿 Circular Economy Impact</h4>
-                <p style={{ margin: '0', fontSize: '0.875rem' }}>Every resale, repair, or recycling action you take prevents household waste from going to landfills. Thank you for contributing to a sustainable cycle.</p>
+          {activeTab === 'profile' && (
+            <section className="section profile-section" style={{ display: 'grid', gap: '2rem', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }}>
+              {/* Column 1: Account Info */}
+              <div style={{ backgroundColor: 'var(--color-surface)', padding: '2rem', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)' }}>
+                <h2 style={{ color: 'var(--color-primary)', borderBottom: '2px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1.5rem' }}>👤 User Profile</h2>
+                <div className="profile-details" style={{ display: 'grid', gap: '1rem', fontSize: '0.95rem' }}>
+                  <p><strong>Full Name:</strong> {user?.name || 'Standard User'}</p>
+                  <p><strong>Email Address:</strong> {user?.email}</p>
+                  <p><strong>User Role:</strong> {user?.role}</p>
+                  <p><strong>Location:</strong> {user?.address || 'Earthy Lane'}</p>
+                  <p><strong>Phone:</strong> {user?.phone || 'Not provided'}</p>
+                  <p><strong>Status:</strong> <span className="status-badge status-completed" style={{ fontSize: '0.65rem' }}>Secured (JWT)</span></p>
+                </div>
               </div>
-            </div>
-          </section>
-        )}
-      </main>
+
+              {/* Column 2: Sustainability stats & Badges */}
+              <div style={{ backgroundColor: 'var(--color-surface)', padding: '2rem', borderRadius: 'var(--radius-lg)', border: '1px solid var(--color-border)', boxShadow: 'var(--shadow-sm)' }}>
+                <h2 style={{ color: 'var(--color-primary)', borderBottom: '2px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1.5rem' }}>🌿 Circular Economy Impact</h2>
+                
+                <div style={{ marginBottom: '1.5rem' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.5rem', fontSize: '0.85rem', fontWeight: '600' }}>
+                    <span>Circular Rank: Pioneer</span>
+                    <span>Level 3</span>
+                  </div>
+                  <div className="confidence-bar-outer" style={{ width: '100%', height: '10px' }}>
+                    <div className="confidence-bar-inner" style={{ width: '70%', height: '100%', borderRadius: 'var(--radius-full)' }}></div>
+                  </div>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.75rem', marginTop: '1rem' }}>
+                  <div style={{ textAlign: 'center', padding: '0.5rem', backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)' }}>
+                    <span style={{ fontSize: '1.5rem', display: 'block' }}>🌳</span>
+                    <span style={{ fontSize: '0.7rem', fontWeight: '700', color: 'var(--color-primary-light)' }}>CO2 Offsetter</span>
+                  </div>
+                  <div style={{ textAlign: 'center', padding: '0.5rem', backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)' }}>
+                    <span style={{ fontSize: '1.5rem', display: 'block' }}>🔄</span>
+                    <span style={{ fontSize: '0.7rem', fontWeight: '700', color: 'var(--color-primary-light)' }}>Life Extender</span>
+                  </div>
+                  <div style={{ textAlign: 'center', padding: '0.5rem', backgroundColor: 'var(--color-background)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-md)' }}>
+                    <span style={{ fontSize: '1.5rem', display: 'block' }}>🤝</span>
+                    <span style={{ fontSize: '0.7rem', fontWeight: '700', color: 'var(--color-primary-light)' }}>Eco Broker</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+        </main>
+      </div>
     </div>
   );
 }

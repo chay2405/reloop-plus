@@ -87,9 +87,10 @@ export default function HistorySection({ user, refreshKey, showFullActivities = 
       <div className="history-section">
         <h2 style={{ color: 'var(--color-primary)', borderBottom: '2px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1.5rem' }}>📋 Activity Log Feed</h2>
         {dataList.length === 0 ? (
-          <div className="empty-state" style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--color-text-muted)' }}>
-            <span style={{ fontSize: '3rem', display: 'block', marginBottom: '1rem' }}>📋</span>
-            <p>No activity logged yet.</p>
+          <div className="empty-state">
+            <span className="empty-state-icon">📋</span>
+            <h3>No Action History</h3>
+            <p>Your item analysis and circular request events feed will display here.</p>
           </div>
         ) : (
           <div className="activity-timeline" style={{ display: 'grid', gap: '1rem' }}>
@@ -113,9 +114,10 @@ export default function HistorySection({ user, refreshKey, showFullActivities = 
     <div className="history-section">
       <h2 style={{ color: 'var(--color-primary)', borderBottom: '2px solid var(--color-border)', paddingBottom: '0.5rem', marginBottom: '1.5rem' }}>📋 My Circular Items</h2>
       {dataList.length === 0 ? (
-        <div className="empty-state" style={{ textAlign: 'center', padding: '3rem 1rem', color: 'var(--color-text-muted)' }}>
-          <span style={{ fontSize: '3rem', display: 'block', marginBottom: '1rem' }}>📦</span>
-          <p>No active items yet. Submit an item on the Home tab to begin.</p>
+        <div className="empty-state">
+          <span className="empty-state-icon">📦</span>
+          <h3>No Active Items</h3>
+          <p>Submit a description on the Home tab to begin your circular journey.</p>
         </div>
       ) : (
         <div className="history-grid" style={{ display: 'grid', gap: '1.5rem', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
