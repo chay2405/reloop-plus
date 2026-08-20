@@ -1,96 +1,311 @@
 import { Router } from 'express';
+import { authenticateUser } from '../middleware/auth.js';
+import Item from '../models/Item.js';
+import Worker from '../models/Worker.js';
+import RecycleRequest from '../models/RecycleRequest.js';
+import Transaction from '../models/Transaction.js';
+import Activity from '../models/Activity.js';
+import Notification from '../models/Notification.js';
 
 const router = Router();
-const requests = [];
-let requestId = 1;
 
-// Seed data so Past History shows recycle entries for first user (userId "1")
-function seedRecycleData() {
-  if (requests.length > 0) return;
-  const now = new Date().toISOString();
-  requests.push({
-    id: '1',
-    userId: '1',
-    userEmail: 'user@example.com',
-    description: 'Old printer',
-    category: 'Electronics',
-    condition: 'Non-working',
-    age: '8 years',
-    aiDecision: 'RECYCLE',
-    choice: 'RESPONSIBLE',
-    status: 'COMPLETED',
-    workerId: 'w1',
-    workerEmail: 'worker@example.com',
-    recyclingCenter: 'E-Waste Center',
-    environmentalImpact: 'Materials recovered',
-    createdAt: now,
-    updatedAt: now,
-  });
-  requestId = 2;
-}
-seedRecycleData();
-
-router.get('/requests', (req, res) => {
+// Fetch recycling requests (authenticated)
+router.get('/requests', authenticateUser, async (req, res) => {
   const { userId, workerId, status } = req.query;
-  let list = [...requests];
-  if (userId) list = list.filter((r) => r.userId === userId);
-  if (workerId) list = list.filter((r) => r.workerId === workerId);
-  if (status) list = list.filter((r) => r.status === status);
-  res.json(list);
+  const filter = {};
+
+  if (userId) filter.userId = userId;
+  if (workerId) {
+    const w = await Worker.findOne({
+      $or: [
+        { userId: mongoose.Types.ObjectId.isValid(workerId) ? workerId : null },
+        { _id: mongoose.Types.ObjectId.isValid(workerId) ? workerId : null }
+      ]
+    });
+    if (w) filter.workerId = w._id;
+    else filter.workerId = workerId;
+  }
+  if (status) filter.status = status;
+
+  try {
+    const list = await RecycleRequest.find(filter)
+      .populate('userId', 'email')
+      .populate({
+        path: 'workerId',
+        populate: { path: 'userId', select: 'email' }
+      })
+      .sort({ createdAt: -1 });
+
+    const formatted = list.map((r) => ({
+      id: r._id,
+      userId: r.userId?._id || r.userId,
+      userEmail: r.userId?.email || '',
+      workerId: r.workerId?._id || r.workerId,
+      workerEmail: r.workerId?.userId?.email || '',
+      workerName: r.workerId?.name || '',
+      description: r.description,
+      materialType: r.materialType,
+      location: r.location,
+      status: r.status,
+      estimatedValue: r.estimatedValue,
+      userChoice: r.userChoice,
+      createdAt: r.createdAt,
+      updatedAt: r.updatedAt
+    }));
+
+    res.json({ success: true, data: formatted });
+  } catch (err) {
+    console.error('Fetch Recycle Requests Error:', err);
+    res.status(500).json({ success: false, message: 'Failed to fetch recycle requests' });
+  }
 });
 
-router.get('/requests/available', (req, res) => {
-  res.json(requests.filter((r) => r.status === 'PENDING'));
+// Fetch available recycling requests for recyclers
+router.get('/requests/available', authenticateUser, async (req, res) => {
+  try {
+    const list = await RecycleRequest.find({ status: 'PENDING' })
+      .populate('userId', 'email')
+      .sort({ createdAt: -1 });
+
+    const formatted = list.map((r) => ({
+      id: r._id,
+      userId: r.userId?._id || r.userId,
+      userEmail: r.userId?.email || '',
+      description: r.description,
+      materialType: r.materialType,
+      location: r.location,
+      status: r.status,
+      estimatedValue: r.estimatedValue,
+      userChoice: r.userChoice,
+      createdAt: r.createdAt
+    }));
+
+    res.json({ success: true, data: formatted });
+  } catch (err) {
+    console.error('Fetch Available Recycle Requests Error:', err);
+    res.status(500).json({ success: false, message: 'Failed to fetch available recycle requests' });
+  }
 });
 
-router.post('/requests', (req, res) => {
-  const { userId, userEmail, description, category, condition, age, aiDecision, choice } = req.body || {};
-  if (!userId || !description) return res.status(400).json({ error: 'userId and description required' });
-  const req_ = {
-    id: String(requestId++),
-    userId,
-    userEmail: userEmail || '',
-    description: String(description).slice(0, 2000),
-    category: category || null,
-    condition: condition || null,
-    age: age || null,
-    aiDecision: aiDecision || null,
-    choice: choice === 'VALUE' ? 'VALUE' : 'RESPONSIBLE',
-    status: 'PENDING',
-    workerId: null,
-    workerEmail: null,
-    estimatedValue: choice === 'VALUE' ? Math.round(5 + Math.random() * 45) : null,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  requests.push(req_);
-  res.status(201).json(req_);
+// Create recycle request (User only)
+router.post('/requests', authenticateUser, async (req, res) => {
+  const { itemId, description, workerId, choice, location, materialType } = req.body || {};
+  if (!description) {
+    return res.status(400).json({ success: false, message: 'Description is required' });
+  }
+
+  try {
+    let resolvedItemId = itemId;
+    let finalDescription = description;
+    let finalMaterialType = materialType || 'Other';
+
+    if (itemId) {
+      const item = await Item.findOne({ _id: itemId, ownerId: req.user.id });
+      if (!item) {
+        return res.status(404).json({ success: false, message: 'Item not found or unauthorized' });
+      }
+      item.selectedAction = 'RECYCLE';
+      await item.save();
+      finalDescription = finalDescription || item.description;
+      finalMaterialType = finalMaterialType || item.category || 'Other';
+    } else {
+      const newItem = await Item.create({
+        ownerId: req.user.id,
+        description: description,
+        selectedAction: 'RECYCLE'
+      });
+      resolvedItemId = newItem._id;
+    }
+
+    let estimatedValue = 0;
+    if (choice === 'VALUE') {
+      if (workerId) {
+        const worker = await Worker.findById(workerId);
+        if (worker) estimatedValue = worker.estimatedValue || Math.round(50 + Math.random() * 450); // in INR
+      } else {
+        estimatedValue = Math.round(50 + Math.random() * 450);
+      }
+    }
+
+    const request = await RecycleRequest.create({
+      userId: req.user.id,
+      workerId: workerId || null,
+      itemId: resolvedItemId,
+      description: finalDescription,
+      materialType: finalMaterialType,
+      location: location || '',
+      estimatedValue,
+      userChoice: choice === 'VALUE' ? 'RECEIVE_ESTIMATED_VALUE' : 'RECYCLE_RESPONSIBLY',
+      status: 'PENDING'
+    });
+
+    // Record activity
+    await Activity.create({
+      userId: req.user.id,
+      type: 'RECYCLE_REQUEST',
+      description: `Submitted recycling request for "${request.description}" (${request.userChoice.replace('_', ' ').toLowerCase()})`,
+      itemId: resolvedItemId,
+      details: { requestId: request._id }
+    });
+
+    if (workerId) {
+      const targetWorker = await Worker.findById(workerId);
+      if (targetWorker) {
+        await Notification.create({
+          userId: targetWorker.userId,
+          message: `New pending recycling collection request: "${request.description}".`
+        });
+      }
+    }
+
+    res.status(201).json({
+      success: true,
+      message: 'Recycle request created successfully',
+      data: {
+        id: request._id,
+        itemId: request.itemId,
+        description: request.description,
+        status: request.status,
+        estimatedValue: request.estimatedValue,
+        userChoice: request.userChoice,
+        createdAt: request.createdAt
+      }
+    });
+  } catch (err) {
+    console.error('Create Recycle Request Error:', err);
+    res.status(500).json({ success: false, message: 'Failed to submit recycle request' });
+  }
 });
 
-router.post('/requests/:id/accept', (req, res) => {
-  const r = requests.find((x) => x.id === req.params.id);
-  if (!r) return res.status(404).json({ error: 'Request not found' });
-  if (r.status !== 'PENDING') return res.status(400).json({ error: 'Already accepted or completed' });
-  const { workerId, workerEmail } = req.body || {};
-  if (!workerId) return res.status(400).json({ error: 'workerId required' });
-  r.workerId = workerId;
-  r.workerEmail = workerEmail || '';
-  r.status = 'ACCEPTED';
-  r.updatedAt = new Date().toISOString();
-  res.json(r);
+// Worker accepts recycle request (Worker only)
+router.post('/requests/:id/accept', authenticateUser, async (req, res) => {
+  const requestId = req.params.id;
+
+  try {
+    const worker = await Worker.findOne({ userId: req.user.id });
+    if (!worker || worker.workerType !== 'RECYCLER') {
+      return res.status(403).json({ success: false, message: 'Only recyclers can accept recycling jobs' });
+    }
+
+    const request = await RecycleRequest.findById(requestId);
+    if (!request) {
+      return res.status(404).json({ success: false, message: 'Recycle request not found' });
+    }
+
+    if (request.status !== 'PENDING') {
+      return res.status(400).json({ success: false, message: 'Request is no longer pending' });
+    }
+
+    request.workerId = worker._id;
+    request.status = 'ACCEPTED';
+    request.updatedAt = new Date();
+    await request.save();
+
+    // User Notification
+    await Notification.create({
+      userId: request.userId,
+      message: `Your recycling request for "${request.description}" was accepted by recycler ${worker.name}.`
+    });
+
+    // Activities
+    await Activity.create({
+      userId: request.userId,
+      type: 'RECYCLE_ACCEPTED',
+      description: `Recycle request for "${request.description}" accepted by ${worker.name}`,
+      itemId: request.itemId,
+      details: { requestId: request._id }
+    });
+
+    await Activity.create({
+      userId: req.user.id,
+      type: 'WORKER_RECYCLE_ACCEPTED',
+      description: `Accepted recycling job: "${request.description}"`,
+      itemId: request.itemId,
+      details: { requestId: request._id }
+    });
+
+    res.json({
+      success: true,
+      message: 'Recycle request accepted successfully',
+      data: {
+        id: request._id,
+        status: request.status,
+        workerName: worker.name
+      }
+    });
+  } catch (err) {
+    console.error('Accept Recycle Request Error:', err);
+    res.status(500).json({ success: false, message: 'Failed to accept recycle request' });
+  }
 });
 
-router.patch('/requests/:id/status', (req, res) => {
-  const r = requests.find((x) => x.id === req.params.id);
-  if (!r) return res.status(404).json({ error: 'Request not found' });
+// Update recycle request status timeline (Worker only)
+router.patch('/requests/:id/status', authenticateUser, async (req, res) => {
+  const requestId = req.params.id;
   const { status } = req.body || {};
-  const allowed = ['ACCEPTED', 'IN_PROGRESS', 'COMPLETED'];
-  if (!allowed.includes(status)) return res.status(400).json({ error: 'Invalid status' });
-  if (r.status === 'PENDING' && status !== 'ACCEPTED') return res.status(400).json({ error: 'Must accept first' });
-  r.status = status;
-  r.updatedAt = new Date().toISOString();
-  res.json(r);
+  const allowed = ['ACCEPTED', 'COLLECTED', 'PROCESSING', 'COMPLETED', 'CANCELLED'];
+
+  if (!allowed.includes(status)) {
+    return res.status(400).json({ success: false, message: 'Invalid recycling status update' });
+  }
+
+  try {
+    const worker = await Worker.findOne({ userId: req.user.id });
+    if (!worker || worker.workerType !== 'RECYCLER') {
+      return res.status(403).json({ success: false, message: 'Only recyclers can update recycling statuses' });
+    }
+
+    const request = await RecycleRequest.findById(requestId);
+    if (!request) {
+      return res.status(404).json({ success: false, message: 'Recycle request not found' });
+    }
+
+    if (String(request.workerId) !== String(worker._id)) {
+      return res.status(403).json({ success: false, message: 'You are not the assigned recycler for this request' });
+    }
+
+    request.status = status;
+    request.updatedAt = new Date();
+    await request.save();
+
+    let displayStatus = status.toLowerCase();
+    await Notification.create({
+      userId: request.userId,
+      message: `Your recycling request for "${request.description}" is now ${displayStatus}.`
+    });
+
+    await Activity.create({
+      userId: request.userId,
+      type: `RECYCLE_${status}`,
+      description: `Recycling request for "${request.description}" updated to: ${displayStatus}`,
+      itemId: request.itemId,
+      details: { requestId: request._id, status }
+    });
+
+    // If completed and choice is VALUE, trigger simulated payment (Worker pays user)
+    if (status === 'COMPLETED' && request.userChoice === 'RECEIVE_ESTIMATED_VALUE' && request.estimatedValue > 0) {
+      await Transaction.create({
+        requestId: request._id,
+        buyerId: request.userId, // user receives money
+        sellerId: req.user.id, // worker pays money
+        amount: request.estimatedValue,
+        type: 'RECYCLE',
+        status: 'SIMULATED'
+      });
+    }
+
+    res.json({
+      success: true,
+      message: `Recycling status updated to ${status}`,
+      data: {
+        id: request._id,
+        status: request.status
+      }
+    });
+  } catch (err) {
+    console.error('Update Recycle Request Error:', err);
+    res.status(500).json({ success: false, message: 'Failed to update recycling status' });
+  }
 });
 
 export default router;
-export { requests as recycleRequests };

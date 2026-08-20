@@ -1,39 +1,54 @@
-import axios from 'axios';
+import Groq from 'groq-sdk';
+import dotenv from 'dotenv';
 import { validateAIDecision, sanitizeDecision } from '../utils/validator.js';
 
-const OLLAMA_URL = process.env.OLLAMA_URL || 'http://localhost:11434';
-const OLLAMA_MODEL = process.env.OLLAMA_MODEL || 'llama3.2';
+dotenv.config();
 
-const SYSTEM_PROMPT = `You are a sustainability decision assistant.
+const GROQ_API_KEY = process.env.GROQ_API_KEY;
+const GROQ_MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
 
-Your task is to recommend ONE best action for an unused household item.
+let groq = null;
+if (GROQ_API_KEY && GROQ_API_KEY !== 'YOUR_GROQ_API_KEY_HERE') {
+  groq = new Groq({ apiKey: GROQ_API_KEY });
+}
 
-You will receive:
-- optional structured fields
-- a free-text English description from the user
+const SYSTEM_PROMPT = `You are Reloop Intelligence, the decision-support engine for Reloop Plus.
 
-You must infer missing information if needed.
+Your only task is to analyze a household item's description and recommend exactly ONE of:
+RESALE
+REPAIR
+RECYCLE
 
-Allowed decisions:
-- RESALE
-- REPAIR
-- RECYCLE
+Consider:
+- Item usability
+- Condition
+- Damage
+- Repair feasibility
+- Potential remaining value
+- Whether the item can continue serving its purpose
+- Whether repair could extend its useful life
+- Whether material recovery is more appropriate
+- Sustainability considerations
 
-You must consider:
-- usability
-- repair feasibility
-- resale realism
-- sustainability impact
+Do not make financial guarantees.
+Do not claim to know exact market prices unless explicitly provided.
+Do not invent facts about the item.
+If information is missing, reason conservatively from the available description.
 
-Respond ONLY in valid JSON using this format:
+Your recommendation is ADVISORY ONLY.
+The user always makes the final decision.
 
+Return ONLY valid JSON:
 {
   "decision": "RESALE | REPAIR | RECYCLE",
-  "reason": "simple, human-readable explanation",
+  "reason": "A concise explanation based on the supplied item information.",
   "confidence": "HIGH | MEDIUM | LOW"
 }
 
-Do NOT include any extra text.`;
+Do not return Markdown.
+Do not return code fences.
+Do not return additional fields.
+Do not return conversational text.`;
 
 function buildUserMessage(data) {
   const parts = [`User description: ${data.description}`];
@@ -49,9 +64,9 @@ function ruleBasedFallback(data) {
   let reason = 'Default recommendation when AI is unavailable.';
   let confidence = 'MEDIUM';
 
-  if (/\b(crack|broken|battery|screen|not working|repair|fix)\b/.test(d) && !/\b(completely|totally|destroyed|scrap)\b/.test(d)) {
+  if (/\b(crack|broken|battery|screen|not working|repair|fix|stops|noise)\b/.test(d) && !/\b(completely|totally|destroyed|scrap)\b/.test(d)) {
     decision = 'REPAIR';
-    reason = 'Description suggests repairable issues (e.g. screen, battery). Repair can extend product life.';
+    reason = 'Description suggests repairable issues (e.g. screen, battery, noise, stops). Repair can extend product life.';
     confidence = 'MEDIUM';
   } else if (/\b(working|good condition|gently used|like new|barely used)\b/.test(d) || /\b(sell|resell|value)\b/.test(d)) {
     decision = 'RESALE';
@@ -81,28 +96,65 @@ function extractJSON(text) {
 export async function getAIDecision(data) {
   const userMessage = buildUserMessage(data);
 
-  try {
-    const res = await axios.post(
-      `${OLLAMA_URL}/api/chat`,
-      {
-        model: OLLAMA_MODEL,
-        messages: [
-          { role: 'system', content: SYSTEM_PROMPT },
-          { role: 'user', content: userMessage },
-        ],
-        stream: false,
-      },
-      { timeout: 30000 }
-    );
-    const content = res.data?.message?.content;
-    const parsed = extractJSON(content);
-    if (parsed && validateAIDecision(parsed)) {
-      return { success: true, data: sanitizeDecision(parsed) };
-    }
-  } catch (_) {
-    // Ollama not available or error – use fallback
+  if (!groq) {
+    console.warn('Groq API Key is missing or invalid. Using rule-based fallback.');
+    const fallback = ruleBasedFallback(data);
+    return {
+      success: true,
+      data: {
+        ...sanitizeDecision(fallback),
+        model: GROQ_MODEL,
+        provider: 'groq',
+        source: 'FALLBACK'
+      }
+    };
   }
 
+  // Attempt call with 1 retry on malformed JSON or network issue
+  let attempts = 2;
+  while (attempts > 0) {
+    try {
+      const chatCompletion = await groq.chat.completions.create({
+        messages: [
+          { role: 'system', content: SYSTEM_PROMPT },
+          { role: 'user', content: userMessage }
+        ],
+        model: GROQ_MODEL,
+        temperature: 0.1,
+        max_tokens: 500,
+        response_format: { type: 'json_object' }
+      });
+
+      const content = chatCompletion.choices[0]?.message?.content;
+      const parsed = extractJSON(content);
+
+      if (parsed && validateAIDecision(parsed)) {
+        return {
+          success: true,
+          data: {
+            ...sanitizeDecision(parsed),
+            model: GROQ_MODEL,
+            provider: 'groq',
+            source: 'GROQ'
+          }
+        };
+      }
+    } catch (err) {
+      console.error(`Groq API Attempt Error (${attempts} remaining):`, err.message);
+    }
+    attempts--;
+  }
+
+  // Fallback if all attempts fail
+  console.warn('Groq recommendation failed. Falling back to rule-based logic.');
   const fallback = ruleBasedFallback(data);
-  return { success: true, data: sanitizeDecision(fallback) };
+  return {
+    success: true,
+    data: {
+      ...sanitizeDecision(fallback),
+      model: GROQ_MODEL,
+      provider: 'groq',
+      source: 'FALLBACK'
+    }
+  };
 }

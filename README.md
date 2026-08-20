@@ -2,173 +2,84 @@
 
 > **AI-Powered Circular Economy Platform for Resale, Repair & Recycling**
 
-Reloop Plus is a **Generative AI-powered web application** that helps households make informed decisions about unused or broken items. Instead of leaving items unused or disposing of them prematurely, the platform intelligently recommends whether an item should be **resold, repaired, or recycled** based on its condition and usability.
-
-Unlike traditional resale or repair platforms, Reloop Plus introduces an **AI-driven decision layer** before execution, reducing user confusion and enabling sustainable resource management.
+Reloop Plus is an AI-powered circular economy platform that helps households decide what to do with unused, old, or broken products. By describing items in natural language, users receive AI-driven advisory recommendations to **Resell**, **Repair**, or **Recycle**. The final action is decided by the user and tracked through custom circular timelines, backed by persistent database storage, role-based JWT authentication, and worker panels.
 
 ---
 
-# 🌍 Problem Statement
+## 🌍 Problem Statement & Solution
 
-Households often accumulate unused or damaged products because they are unsure whether they should **resell, repair, or recycle** them. Existing platforms provide these services independently but assume that users already know which option to choose.
+### The Problem
+Households often accumulate unused or damaged products because they are unsure whether they should **resell, repair, or recycle** them. Existing circular economy platforms provide these services independently but assume that users already know which option to choose. This uncertainty results in:
+- Increased household e-waste and landfills.
+- Loss of resale opportunities.
+- Premature disposal of repairable products.
+- Inefficient recycling and low participation in the circular economy.
 
-This uncertainty results in:
-
-- Increased household waste
-- Loss of resale opportunities
-- Premature disposal of repairable products
-- Inefficient recycling
-- Reduced participation in the circular economy
-
-Reloop Plus addresses this gap by helping users make the right decision before taking action.
-
----
-
-# 💡 Solution
-
-Reloop Plus acts as an intelligent decision-support platform.
-
-Users simply describe their unused item in natural language, and the AI analyzes the input to recommend one of three actions:
-
-- ♻️ Recycle
-- 🔧 Repair
-- 💰 Resell
-
-The recommendation includes an explanation and confidence level, after which the user can choose whether to follow the recommendation or select another option.
-
-Once the user confirms their choice, the platform initiates the corresponding workflow.
+### The Solution
+Reloop Plus acts as an intelligent decision-support platform. Users describe their unused item in natural language, and the AI analyzes the input to recommend one of three actions:
+- 💰 **Resale:** Recover value from usable items by listing them on a global marketplace.
+- 🔧 **Repair:** Extend the product's useful life by matching it with specialized repair technicians.
+- ♻️ **Recycle:** Recover valuable raw materials responsibly through certified recycling centers.
 
 ---
 
-# ✨ Key Features
+## 🌿 Core Concept & Product Architecture
 
-## 🤖 AI Decision Engine
+1. **Natural Description:** The user describes an item naturally (e.g., "Old washing machine, turns on but stops mid-cycle with a grinding noise").
+2. **AI Recommendation (Advisory):** The backend leverages the **Groq API** (`llama-3.3-70b-versatile` open LLM) to analyze the item's condition, age, category, and repair feasibility, returning a strict structured JSON recommendation.
+3. **User Action:** The AI recommendation is advisory. The user can select any of the three circular paths:
+   - **Resale:** Lists the product on the global resale marketplace, allowing other users to bid, while restricting owners from bidding on their own items.
+   - **Repair:** Automatically fetches nearby specialized repairers, creates a ticket with estimated costs, and tracks progress through a timeline.
+   - **Recycle:** Lists scrap items for recycling centers. Users can choose to recycle responsibly or opt for a cash refund based on estimated material values.
+4. **Persistent State Machine:** Every action, bid, request, timeline shift, and simulated payment transaction is validated and saved to **MongoDB** using **Mongoose**, replacing all transient in-memory arrays.
 
-- Accepts natural language item descriptions
-- Understands unstructured English input
-- Provides one recommendation:
-  - Resell
-  - Repair
-  - Recycle
-- Generates:
-  - Recommendation
-  - Explanation
-  - Confidence Level
+---
+
+## 🎨 Visual Theme: "Living Loop"
+
+The interface has been redesigned to avoid generic admin dashboard layouts. It uses:
+- **Colors:** Deep Forest Green (`#1b4332`), Leaf Green (`#2d6a4f`), Sage Green (`#40916c`), Warm Ivory Background (`#faf8f5`), and Sand borders.
+- **Components:** Generous whitespace, card shadows, rounded corners, subtle progress indicators, and sustainability icons.
+- **Navigation Tabs:** Home, My Items, Resale Hub, Repair, Recycle, Activity Log, Profile.
+
+---
+
+## ✨ Key Features
+
+### 🤖 AI Decision Engine
+- Accepts natural language item descriptions and understands unstructured English input.
+- Provides one advisory recommendation: Resell, Repair, or Recycle.
+- Generates: Recommendation, explanation, and confidence level.
 - AI is advisory only — the final decision always belongs to the user.
 
----
+### 🏠 User Module
+- **Authentication:** User Registration & login.
+- **Dashboard Navigation:**
+  - **Home:** Submit item and view AI recommendation card.
+  - **My Items:** Track active items and their statuses.
+  - **Resale Hub:** Browse marketplace, view bids, list items, and manage offers.
+  - **Repair:** Select repairer, submit tickets, and track timeline status.
+  - **Recycle:** List scrap materials and choose between responsible recycle vs cash back.
+  - **Activity Log:** View history logs and simulated payment records.
+  - **Profile:** Access user credentials and environmental stats.
 
-## 🏠 User Module
+### 💰 Resale Marketplace
+- **Marketplace Browsing:** Find listings belonging to other users.
+- **Minimum Bid Validation:** Bids must be equal to or higher than the minimum bid.
+- **Bidding Rule Enforcement:** Bids must be higher than the current highest bid.
+- **Self-Bidding Block:** Backend rejects bids placed by listing owners on their own items.
+- **Offer Management:** Sellers can accept or reject bids. Accepted bids mark the listing as `SOLD` and hide it from the active marketplace.
 
-### Authentication
-- User Registration
-- User Login
-
-### Dashboard
-- Submit Item
-- AI Recommendation
-- Resale Marketplace
-- My Listed Items
-- Repair Requests
-- Recycling Requests
-- Activity History
-
----
-
-## 💰 Resale Marketplace
-
-After choosing **Resell**:
-
-- Seller lists the item
-- Seller sets a minimum bid
-- Item appears in:
-  - Global Marketplace (for other users)
-  - My Listed Items (seller only)
-
-Marketplace Features:
-
-- Browse available items
-- View item details
-- View current highest bid
-- Place bids
-- Minimum bid validation
-- Ownership protection (no self-bidding)
-
-Seller Features:
-
-- View all bids
-- Accept or reject bids
-- Mark item as sold
-- Sold items automatically disappear from marketplace
+### 🔧 Repair & Recycle Timelines
+- **Repair Status Timeline:** Track ticket progression through `PENDING` ➔ `ACCEPTED` ➔ `IN_PROGRESS` ➔ `COMPLETED`.
+- **Recycle Circular Journey:** Track recycling progression through `Collection` ➔ `Sorting` ➔ `Processing` ➔ `Material Recovery`.
+- **Worker Dashboards:** Specialized worker dashboards for Repairers and Recyclers to accept pending jobs and update progress.
 
 ---
 
-## 🔧 Repair Workflow
+## 🤖 System Workflows
 
-Users can:
-
-- Submit repair request
-- Describe repair issue
-- Track repair status
-
-Repair Workers can:
-
-- View available repair jobs
-- Accept jobs
-- Update status
-
-Status Flow
-
-Pending
-
-↓
-
-Accepted
-
-↓
-
-In Progress
-
-↓
-
-Completed
-
----
-
-## ♻️ Recycling Workflow
-
-Users can:
-
-- Request recycling
-- Choose responsible disposal
-- View estimated recycle value
-
-Recyclers can:
-
-- Accept recycle requests
-- Update request status
-- Complete recycling jobs
-
----
-
-## 👷 Worker Module
-
-Workers can register as:
-
-- Repair Technician
-- Recycler
-
-Worker Dashboard provides:
-
-- Available Jobs
-- Accepted Jobs
-- Status Updates
-- Job History
-
----
-
-# 🤖 AI Workflow
-
+### AI Decision Flow
 ```
 User enters item description
             │
@@ -176,68 +87,23 @@ User enters item description
  Backend validates input
             │
             ▼
-      AI Decision Engine
+  Groq AI Decision Engine (llama-3.3-70b-versatile)
             │
             ▼
-AI analyses:
-• Usability
-• Condition
-• Repair feasibility
-• Resale value
-• Sustainability impact
+AI analyses: usability, condition, repair feasibility, resale value, sustainability
             │
             ▼
-Returns JSON
-
-{
-  decision,
-  reason,
-  confidence
-}
+Strict structured JSON response validation
             │
             ▼
-Backend validates response
+Recommendation displayed with 3 action overrides
             │
-            ▼
-Recommendation displayed
-            │
-            ▼
-User selects:
-
-Resell
-Repair
-Recycle
+            ├───────────────┼───────────────┐
+            ▼               ▼               ▼
+         Resell          Repair          Recycle
 ```
 
----
-
-# 🧠 AI Integration
-
-The platform uses an **Open-source Large Language Model (LLM)** for contextual reasoning.
-
-The AI:
-
-- Understands natural language
-- Infers missing information
-- Reasons over multiple factors
-- Produces explainable recommendations
-
-### Defensive AI Integration
-
-The AI is constrained using:
-
-- Strict prompt engineering
-- Structured JSON responses
-- Backend validation
-- Safe error handling
-- Human-in-the-loop decision making
-
-The AI **never executes actions automatically**.
-
----
-
-# 🔄 Complete System Workflow
-
+### Complete System Workflow
 ```
 User Login
       │
@@ -265,204 +131,107 @@ Completed      Completed       Completed
 
 ---
 
-# 🛠️ Tech Stack
+## 🗄️ Database Models & Indexes
 
-## Frontend
-
-- React.js (Vite)
-- JavaScript
-- CSS
-- Responsive UI
-
-## Backend
-
-- Node.js
-- Express.js
-- REST APIs
-- In-memory Storage
-
-## Artificial Intelligence
-
-- Ollama
-- Llama 3.x
-- Rule-based fallback
-- Prompt Engineering
+The application implements Mongoose models representing the system architecture:
+- **User:** Email (indexed, unique), passwordHash, role (`USER` | `WORKER`), phone, address.
+- **Worker:** Relates to User. Type (`REPAIRER` | `RECYCLER`), specialization, acceptedMaterials, location, availability, rating, estimatedCost, estimatedValue.
+- **Item:** Description, category, condition, age, imageUrl, aiRecommendation, selectedAction, and full LLM configuration audits.
+- **ResaleListing:** Item reference, sellerId (indexed), minimumBid, highestBid, status (`AVAILABLE` | `SOLD` | `CANCELLED`, indexed).
+- **Bid:** Listing reference (indexed), bidderId (indexed), amount, status (`ACTIVE` | `ACCEPTED` | `REJECTED`).
+- **RepairRequest:** User (indexed), worker (indexed), serviceType (`ON_SITE` | `WORKSHOP`), status (`PENDING` | `ACCEPTED` | `IN_PROGRESS` | `COMPLETED` | `CANCELLED`, indexed), estimatedCost.
+- **RecycleRequest:** User (indexed), worker (indexed), materialType, userChoice (`RECYCLE_RESPONSIBLY` | `RECEIVE_ESTIMATED_VALUE`), status (`PENDING` | `ACCEPTED` | `COLLECTED` | `PROCESSING` | `COMPLETED` | `CANCELLED`, indexed), estimatedValue.
+- **Transaction:** Listing/Request reference, buyer, seller, amount, type, status (`SIMULATED`).
+- **Activity:** Aggregates audit logs of all recommendations, bids, listings, and ticket updates.
+- **Notification:** User alerts (indexed on `userId` and `read` status) with live indicator counts in the dashboard header.
 
 ---
 
-# 📂 Project Structure
+## 🛠️ Technical Stack
 
-```
-reloop-plus/
-│
-├── backend/
-│   ├── routes/
-│   ├── services/
-│   ├── utils/
-│   ├── server.js
-│   └── package.json
-│
-├── frontend/
-│   ├── src/
-│   │   ├── pages/
-│   │   ├── components/
-│   │   ├── App.jsx
-│   │   └── main.jsx
-│   │
-│   └── package.json
-│
-├── README.md
-└── .gitignore
-```
+- **Frontend:** React + Vite, Tailwind-free CSS variables system.
+- **Backend:** Node.js, Express.js.
+- **Database:** MongoDB, Mongoose ODM.
+- **AI Integrations:** Groq API (`llama-3.3-70b-versatile` open model).
+- **Security:** Bcrypt (hashing), jsonwebtoken (JWT validation).
 
 ---
 
-# 🚀 Getting Started
+## 🚀 Getting Started
 
-## Clone Repository
+### Prerequisites
+- Install **Node.js** (v18+)
+- Start local **MongoDB** (e.g., `mongodb://localhost:27017/reloop_plus`) or configure a MongoDB Atlas cluster URI.
+- Get a **Groq API Key** from [Groq Console](https://console.groq.com/).
 
+### Backend Configuration
+1. Navigate to the `backend/` directory:
+   ```bash
+   cd backend
+   ```
+2. Copy `.env.example` to `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+3. Add your database URI, JWT secret, and Groq API Key:
+   ```env
+   PORT=3001
+   MONGODB_URI=mongodb://localhost:27017/reloop_plus
+   JWT_SECRET=reloop_plus_secret_key_12345
+   GROQ_API_KEY=YOUR_GROQ_API_KEY_HERE
+   GROQ_MODEL=llama-3.3-70b-versatile
+   ```
+4. Install dependencies and start in watch/development mode:
+   ```bash
+   npm install
+   npm run dev
+   ```
+
+### Seed Demo Data
+Pre-populate the database with demo users, workers, active listings, and repair/recycle requests:
 ```bash
-git clone https://github.com/<your-username>/reloop-plus.git
-
-cd reloop-plus
+node scripts/seed.js
 ```
+*Note: This script wipes existing database state and seeds `usera@example.com` and `userb@example.com` (password for both is `password123`).*
+
+### Frontend Configuration
+1. Navigate to the `frontend/` directory:
+   ```bash
+   cd ../frontend
+   ```
+2. Install dependencies:
+   ```bash
+   npm install
+   ```
+3. Run the Vite development server:
+   ```bash
+   npm run dev
+   ```
+4. Access the web interface at `http://localhost:5173`.
 
 ---
 
-## Backend
+## 🧪 Testing and Verification
 
+### 1. Programmatic E2E Verification
+Verify all circular economy workflows, self-bidding constraints, and database transactions with the automated script:
 ```bash
 cd backend
-npm install
-npm start
+node scripts/test-e2e.js
 ```
+The test verifies:
+- Token-based registration and logins.
+- AI analysis saves details correctly.
+- Sellers are blocked from bidding on their own listings.
+- Out-of-bounds bids (e.g., below minimum or current highest bid) are rejected.
+- Bid acceptance updates listings to `SOLD` and hides them from the active marketplace.
 
-Runs on
-
-```
-http://localhost:3001
-```
-
----
-
-## Frontend
-
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-Runs on
-
-```
-http://localhost:5173
-```
+### 2. REST Client Testing
+You can use the VS Code REST Client extension on [req.http](file:///c:/Users/chait/OneDrive/Desktop/reloop-hack/req.http) to verify individual routes.
 
 ---
 
-# 🔐 Authentication
-
-Two Roles
-
-### 👤 User
-
-- Submit Items
-- Receive AI Recommendation
-- List Products
-- Bid Products
-- Request Repair
-- Request Recycling
-
-### 👷 Worker
-
-- Repair Technician
-- Recycler
-
-Workers can accept and manage service requests.
-
----
-
-# 📌 Current Scope
-
-Implemented
-
-- AI Recommendation Engine
-- User Authentication
-- Worker Authentication
-- Resale Marketplace
-- Bidding System
-- Repair Workflow
-- Recycling Workflow
-- Worker Dashboard
-- User Dashboard
-- Status Tracking
-- Green Sustainability UI
-
----
-
-# 🔮 Future Scope
-
-- Live Payment Gateway
-- GPS-based Worker Matching
-- Live Location Tracking
-- Push Notifications
-- Carbon Credit Rewards
-- AI Price Estimation
-- Image-based Item Analysis
-- Real Recycler & Repair Shop Integrations
-- Cloud Database
-- Mobile Application
-
----
-
-# 🎯 Project Objectives
-
-- Reduce household waste
-- Increase product lifecycle
-- Promote repair culture
-- Improve recycling participation
-- Enable informed decision making
-- Support circular economy practices
-
----
-
-# 📸 Project Demo
-
-The application demonstrates the complete journey:
-
-✅ User Login
-
-↓
-
-✅ Item Submission
-
-↓
-
-✅ AI Recommendation
-
-↓
-
-✅ User Decision
-
-↓
-
-✅ Resale / Repair / Recycle Workflow
-
-↓
-
-✅ Worker Acceptance
-
-↓
-
-✅ Status Updates
-
-↓
-
-✅ Completion
-
----
-
-# 🌱 One-Line Summary
-
-**Reloop Plus is a Generative AI-powered circular economy platform that intelligently recommends whether unused household items should be resold, repaired, or recycled, enabling sustainable decision-making through an integrated marketplace and service ecosystem.**
+## 🔮 Future Scope
+1. **Payment Gateway Integration:** Upgrade simulated transactions with Stripe or Razorpay.
+2. **Geographical Distance Mapping:** Integrate Leaflet/Google Maps API to retrieve workers based on real coordinate distances.
+3. **Identity Verification (KYC):** Add verified badges for workers and sellers to build marketplace trust.

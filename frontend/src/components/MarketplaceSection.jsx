@@ -1,6 +1,12 @@
 import { useState, useEffect } from 'react';
-
-const API = '/api';
+import {
+  getMarketplace,
+  getMyItems,
+  getMyBids,
+  placeBid,
+  acceptBid,
+  rejectBid
+} from '../api/resale';
 
 export default function MarketplaceSection({ user, refreshKey, onBidPlaced }) {
   const [marketplaceItems, setMarketplaceItems] = useState([]);
@@ -8,145 +14,83 @@ export default function MarketplaceSection({ user, refreshKey, onBidPlaced }) {
   const [myBids, setMyBids] = useState([]);
   const [activeSubTab, setActiveSubTab] = useState('browse');
   const [loading, setLoading] = useState(true);
-  const [initialLoadDone, setInitialLoadDone] = useState(false);
-  const [userLoading, setUserLoading] = useState(true);
   const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
   const [bidAmounts, setBidAmounts] = useState({});
 
   useEffect(() => {
-    if (user?.email && user?.token) {
-      setUserLoading(false);
-      loadMarketplaceData();
-    } else {
-      setUserLoading(true);
-    }
+    loadMarketplaceData();
   }, [refreshKey, user]);
 
   async function loadMarketplaceData() {
+    if (!user) return;
     try {
-    // Only show full-screen loading on first load to prevent glitchy flash every 5s
-      if (!initialLoadDone) setLoading(true);
+      setLoading(true);
       setError('');
       
-      // Load marketplace items (excluding user's own items)
-      const marketplaceRes = await fetch(`${API}/resale/marketplace`, {
-        headers: { 'Authorization': `Bearer ${user?.token}` }
-      });
-      const marketplaceData = await marketplaceRes.json();
-      if (marketplaceRes.ok) {
-        setMarketplaceItems(Array.isArray(marketplaceData) ? marketplaceData : []);
-      } else {
-        setError(marketplaceData?.error || 'Failed to load marketplace. Try logging in again.');
-      }
+      const [marketData, myItemsData, myBidsData] = await Promise.all([
+        getMarketplace(),
+        getMyItems(),
+        getMyBids()
+      ]);
 
-      // Load user's items with bids (backend uses Authorization to get userId)
-      const myItemsRes = await fetch(`${API}/resale/my-items`, {
-        headers: { 'Authorization': `Bearer ${user?.token}` }
-      });
-      const myItemsData = await myItemsRes.json();
-      if (myItemsRes.ok) {
-        setMyItems(Array.isArray(myItemsData) ? myItemsData : []);
-      } else if (marketplaceRes.ok) {
-        setError(myItemsData?.error || 'Failed to load my items');
-      }
-
-      // Load user's bids
-      const myBidsRes = await fetch(`${API}/resale/my-bids`, {
-        headers: { 'Authorization': `Bearer ${user?.token}` }
-      });
-      const myBidsData = await myBidsRes.json();
-      if (myBidsRes.ok) {
-        setMyBids(Array.isArray(myBidsData) ? myBidsData : []);
-      } else if (marketplaceRes.ok && myItemsRes.ok) {
-        setError(myBidsData?.error || 'Failed to load bids');
-      }
+      setMarketplaceItems(marketData || []);
+      setMyItems(myItemsData || []);
+      setMyBids(myBidsData || []);
     } catch (err) {
-      setError('Failed to load marketplace data');
+      setError(err.message || 'Failed to sync marketplace data.');
     } finally {
       setLoading(false);
-      setInitialLoadDone(true);
     }
   }
 
-  async function placeBid(itemId) {
+  async function handlePlaceBid(itemId) {
+    setError('');
+    setSuccess('');
     const amount = bidAmounts[itemId];
+    
     if (!amount || parseFloat(amount) <= 0) {
       setError('Please enter a valid bid amount');
       return;
     }
 
     try {
-      const res = await fetch(`${API}/resale/bid`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${user?.token}`
-        },
-        body: JSON.stringify({
-          itemId,
-          amount: parseFloat(amount),
-          bidderEmail: user?.email || undefined
-        })
+      await placeBid({
+        itemId,
+        amount: parseFloat(amount)
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Failed to place bid');
-        return;
-      }
-
+      setSuccess('Bid placed successfully!');
       setBidAmounts(prev => ({ ...prev, [itemId]: '' }));
-      setError('');
       onBidPlaced?.();
       loadMarketplaceData();
     } catch (err) {
-      setError('Network error');
+      setError(err.message || 'Failed to place bid');
     }
   }
 
-  async function acceptBid(itemId, bidId) {
+  async function handleAcceptBid(itemId, bidId) {
+    setError('');
+    setSuccess('');
     try {
-      const res = await fetch(`${API}/resale/accept-bid`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${user?.token}`
-        },
-        body: JSON.stringify({ itemId, bidId })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Failed to accept bid');
-        return;
-      }
-      setError('');
+      await acceptBid(itemId, bidId);
+      setSuccess('Bid accepted! Listing is marked as sold.');
       onBidPlaced?.();
       loadMarketplaceData();
     } catch (err) {
-      setError('Network error');
+      setError(err.message || 'Failed to accept bid');
     }
   }
 
-  async function rejectBid(itemId, bidId) {
+  async function handleRejectBid(itemId, bidId) {
+    setError('');
+    setSuccess('');
     try {
-      const res = await fetch(`${API}/resale/reject-bid`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${user?.token}`
-        },
-        body: JSON.stringify({ itemId, bidId })
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Failed to reject bid');
-        return;
-      }
-      setError('');
+      await rejectBid(itemId, bidId);
+      setSuccess('Bid rejected successfully.');
       onBidPlaced?.();
       loadMarketplaceData();
     } catch (err) {
-      setError('Network error');
+      setError(err.message || 'Failed to reject bid');
     }
   }
 
@@ -155,127 +99,113 @@ export default function MarketplaceSection({ user, refreshKey, onBidPlaced }) {
       'PENDING': 'status-pending',
       'ACCEPTED': 'status-accepted',
       'REJECTED': 'status-rejected',
-      'SOLD': 'status-sold'
+      'SOLD': 'status-sold',
+      'AVAILABLE': 'status-accepted'
     };
     return `status-badge ${statusClasses[status] || 'status-pending'}`;
   }
 
   function isItemOwner(item) {
-    // Enhanced null safety with optional chaining
     return user?.email?.toLowerCase() === item?.owner_email?.toLowerCase();
   }
 
-  if (userLoading || (loading && !initialLoadDone)) {
+  if (loading && marketplaceItems.length === 0 && myItems.length === 0) {
     return (
-      <div className="section marketplace-section">
-        <h2>🛒 Items on Resale</h2>
-        <div className="loading" style={{ minHeight: '200px' }}>
-          {userLoading ? 'Loading user information...' : 'Loading marketplace...'}
-        </div>
-      </div>
-    );
-  }
-
-  if (!user?.email || !user?.token) {
-    return (
-      <div className="section marketplace-section">
-        <h2>🛒 Items on Resale</h2>
-        <div className="error-message">
-          User authentication required. Please log in again.
-        </div>
+      <div className="section marketplace-section" style={{ minHeight: '200px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <p className="muted">Loading marketplace details...</p>
       </div>
     );
   }
 
   return (
     <div className="section marketplace-section">
-      <h2>🛒 Items on Resale</h2>
-      
-      {error && (
-        <div className="error-message">{error}</div>
-      )}
+      <div className="resale-hub-header" style={{ marginBottom: '1.5rem' }}>
+        <h2 style={{ color: 'var(--color-primary)', margin: '0 0 0.25rem 0' }}>🛒 Resale Hub</h2>
+        <p className="subtitle" style={{ margin: '0', color: 'var(--color-text-muted)', fontSize: '0.9rem' }}>Give pre-loved products another owner.</p>
+      </div>
+
+      {error && <div className="error-message" style={{ color: 'var(--color-danger)', backgroundColor: 'rgba(158, 42, 43, 0.1)', padding: '1rem', borderRadius: 'var(--radius-md)', marginBottom: '1rem' }}>{error}</div>}
+      {success && <div className="success-message" style={{ color: 'var(--color-primary-light)', backgroundColor: 'var(--color-surface-alt)', padding: '1rem', borderRadius: 'var(--radius-md)', marginBottom: '1rem' }}>{success}</div>}
 
       {/* Sub-tabs */}
-      <div className="marketplace-tabs">
+      <div className="marketplace-tabs" style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--color-border)', paddingBottom: '0.75rem', marginBottom: '1.5rem' }}>
         <button 
           className={`sub-tab ${activeSubTab === 'browse' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('browse')}
+          onClick={() => { setActiveSubTab('browse'); setError(''); setSuccess(''); }}
+          style={{ background: activeSubTab === 'browse' ? 'var(--color-primary)' : 'none', color: activeSubTab === 'browse' ? 'var(--color-surface)' : 'var(--color-text-secondary)', border: 'none', padding: '0.5rem 1rem', borderRadius: 'var(--radius-md)', cursor: 'pointer', fontWeight: '600' }}
         >
           Browse Marketplace ({marketplaceItems.length})
         </button>
         <button 
           className={`sub-tab ${activeSubTab === 'my-items' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('my-items')}
+          onClick={() => { setActiveSubTab('my-items'); setError(''); setSuccess(''); }}
+          style={{ background: activeSubTab === 'my-items' ? 'var(--color-primary)' : 'none', color: activeSubTab === 'my-items' ? 'var(--color-surface)' : 'var(--color-text-secondary)', border: 'none', padding: '0.5rem 1rem', borderRadius: 'var(--radius-md)', cursor: 'pointer', fontWeight: '600' }}
         >
-          My Items ({myItems.length})
+          My Listed Items ({myItems.length})
         </button>
         <button 
           className={`sub-tab ${activeSubTab === 'my-bids' ? 'active' : ''}`}
-          onClick={() => setActiveSubTab('my-bids')}
+          onClick={() => { setActiveSubTab('my-bids'); setError(''); setSuccess(''); }}
+          style={{ background: activeSubTab === 'my-bids' ? 'var(--color-primary)' : 'none', color: activeSubTab === 'my-bids' ? 'var(--color-surface)' : 'var(--color-text-secondary)', border: 'none', padding: '0.5rem 1rem', borderRadius: 'var(--radius-md)', cursor: 'pointer', fontWeight: '600' }}
         >
           My Bids ({myBids.length})
         </button>
       </div>
 
-      {/* Browse Marketplace */}
+      {/* Tab: BROWSE */}
       {activeSubTab === 'browse' && (
-        <div className="marketplace-grid">
+        <div className="marketplace-grid" style={{ display: 'grid', gap: '1.5rem', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))' }}>
           {marketplaceItems.length === 0 ? (
-            <div className="empty-state">No items available in the marketplace</div>
+            <div className="empty-state" style={{ gridColumn: '1/-1', textAlign: 'center', padding: '3rem 1rem', color: 'var(--color-text-muted)' }}>
+              No active listings available in the marketplace right now.
+            </div>
           ) : (
             marketplaceItems.map(item => (
-              <div key={item.id} className="marketplace-item-card">
-                <div className="item-header">
-                  <h3>{item.description}</h3>
-                  <span className={getStatusBadge(item.status)}>{item.status}</span>
-                </div>
-                <div className="item-details">
-                  <p className="item-meta">
-                    {item.category && <span className="category">{item.category}</span>}
-                    {item.condition && <span className="condition">{item.condition}</span>}
-                  </p>
-                  <p className="seller-info">Seller: {item.owner_email}</p>
-                </div>
-                
-                {/* Bids Section */}
-                <div className="bids-section">
-                  <h4>Current Bids</h4>
-                  {item.bids && item.bids.length > 0 ? (
-                    <div className="bids-list">
-                      {item.bids.map(bid => (
-                        <div key={bid.id} className="bid-item">
-                          <span className="bidder">{bid.bidder_email}</span>
-                          <span className="bid-amount">${bid.amount}</span>
-                        </div>
-                      ))}
+              <div key={item.id} className="marketplace-item-card" style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg)', padding: '1.5rem', boxShadow: 'var(--shadow-sm)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem' }}>
+                    <h3 style={{ margin: '0', fontSize: '1.15rem', color: 'var(--color-primary)' }}>{item.title || 'Marketplace Item'}</h3>
+                    <span className={getStatusBadgeClass(item.status)} style={{ padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', fontWeight: '600' }}>{item.status}</span>
+                  </div>
+                  
+                  <p style={{ margin: '0 0 1rem 0', fontSize: '0.95rem' }}>{item.description}</p>
+                  
+                  <div className="item-details" style={{ fontSize: '0.85rem', color: 'var(--color-text-secondary)', marginBottom: '1rem', display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    {item.category && <span style={{ backgroundColor: 'var(--color-surface-alt)', padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)' }}>{item.category}</span>}
+                    {item.condition && <span style={{ backgroundColor: 'var(--color-surface-alt)', padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)' }}>{item.condition}</span>}
+                    <span style={{ marginLeft: 'auto' }}>Seller: {item.owner_email}</span>
+                  </div>
+
+                  <div style={{ backgroundColor: 'var(--color-background)', padding: '0.75rem', borderRadius: 'var(--radius-md)', marginBottom: '1rem', fontSize: '0.9rem', border: '1px solid var(--color-border)' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '0.25rem' }}>
+                      <span>Minimum Bid:</span>
+                      <strong>₹{item.minimumBid}</strong>
                     </div>
-                  ) : (
-                    <p className="no-bids">No bids yet</p>
-                  )}
+                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                      <span>Current Highest Bid:</span>
+                      <strong>₹{item.highestBid || item.minimumBid}</strong>
+                    </div>
+                  </div>
                 </div>
 
-                {/* Place Bid or Owner Notice */}
-                <div className="place-bid">
+                <div className="bid-section" style={{ borderTop: '1px solid var(--color-border)', paddingTop: '1rem', marginTop: '0.5rem' }}>
                   {isItemOwner(item) ? (
-                    <div className="owner-notice">
-                      <span className="owner-label">🏠 You listed this item</span>
+                    <div style={{ backgroundColor: 'var(--color-surface-alt)', padding: '0.5rem', borderRadius: 'var(--radius-sm)', textAlign: 'center', fontSize: '0.875rem', color: 'var(--color-primary-light)', fontWeight: '600' }}>
+                      🏠 You listed this item
                     </div>
                   ) : (
-                    <div className="bid-input-group">
+                    <div style={{ display: 'flex', gap: '0.5rem' }}>
                       <input
                         type="number"
-                        placeholder="Enter bid amount"
+                        placeholder={`Min: ₹${(item.highestBid || item.minimumBid) + 1}`}
                         value={bidAmounts[item.id] || ''}
-                        onChange={(e) => setBidAmounts(prev => ({ 
-                          ...prev, 
-                          [item.id]: e.target.value 
-                        }))}
-                        step="0.01"
-                        min="0"
+                        onChange={(e) => setBidAmounts(prev => ({ ...prev, [item.id]: e.target.value }))}
+                        style={{ flex: '1', padding: '0.5rem', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', outline: 'none' }}
                       />
                       <button 
-                        onClick={() => placeBid(item.id)}
-                        className="bid-button"
+                        type="button" 
+                        onClick={() => handlePlaceBid(item.id)}
+                        style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-surface)', border: 'none', padding: '0.5rem 1rem', borderRadius: 'var(--radius-md)', cursor: 'pointer', fontWeight: '600' }}
                       >
                         Place Bid
                       </button>
@@ -288,97 +218,60 @@ export default function MarketplaceSection({ user, refreshKey, onBidPlaced }) {
         </div>
       )}
 
-      {/* My Items - Sell to other users */}
+      {/* Tab: MY LISTED ITEMS */}
       {activeSubTab === 'my-items' && (
-        <div className="my-items-grid">
+        <div className="my-items-grid" style={{ display: 'grid', gap: '1.5rem', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))' }}>
           {myItems.length === 0 ? (
-            <div className="empty-state">You haven't listed any items for resale</div>
+            <div className="empty-state" style={{ gridColumn: '1/-1', textAlign: 'center', padding: '3rem 1rem', color: 'var(--color-text-muted)' }}>
+              You haven't listed any items for resale yet.
+            </div>
           ) : (
             myItems.map(item => {
-              const pendingBids = (item.bids || []).filter(b => b.status === 'PENDING');
-              const highestBid = pendingBids.length > 0
-                ? pendingBids.reduce((best, b) => (b.amount > (best?.amount ?? 0) ? b : best), null)
-                : null;
+              const pendingBids = (item.bids || []).filter(b => b.status === 'ACTIVE' || b.status === 'PENDING');
+              const highestBid = pendingBids.reduce((max, b) => b.amount > (max?.amount || 0) ? b : max, null);
+
               return (
-                <div key={item.id} className="my-item-card">
-                  <div className="item-header">
-                    <h3>{item.description}</h3>
-                    <span className={getStatusBadge(item.status)}>{item.status}</span>
+                <div key={item.id} className="my-item-card" style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg)', padding: '1.5rem', boxShadow: 'var(--shadow-sm)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                    <h3 style={{ margin: '0', fontSize: '1.15rem', color: 'var(--color-primary)' }}>{item.title}</h3>
+                    <span className={getStatusBadgeClass(item.status)} style={{ padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', fontWeight: '600' }}>{item.status}</span>
                   </div>
 
-                  {/* Sell option – shown when someone has placed a bid */}
-                  {item.status === 'LISTED' && (
-                    <div className={`sell-to-users-block ${pendingBids.length > 0 ? 'sell-has-bids' : ''}`}>
-                      <h4 className="sell-heading">Sell to other users</h4>
-                      {pendingBids.length > 0 ? (
-                        <>
-                          <p className="sell-bid-alert">
-                            {pendingBids.length === 1
-                              ? 'Someone placed a bid on this item – you can sell now.'
-                              : `${pendingBids.length} users have placed bids – accept an offer to sell.`}
-                          </p>
-                          <div className="sell-actions">
-                            {highestBid && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="sell-button-primary"
-                                  onClick={() => acceptBid(item.id, highestBid.id)}
-                                >
-                                  Sell now – ${highestBid.amount} (highest bid)
-                                </button>
-                                <span className="sell-detail">
-                                  Sell to {highestBid.bidder_email || 'bidder'} at ${highestBid.amount}
-                                </span>
-                              </>
-                            )}
-                          </div>
-                        </>
-                      ) : (
-                        <p className="sell-waiting">Listed for sale. Waiting for offers from other users.</p>
-                      )}
-                    </div>
-                  )}
-                  {item.status === 'SOLD' && (
-                    <div className="sell-to-users-block sold-note">
-                      <p className="sell-desc">Sold. See Past History for details.</p>
-                    </div>
-                  )}
+                  <p style={{ margin: '0 0 1rem 0', fontSize: '0.95rem' }}>{item.description}</p>
+                  
+                  <div style={{ backgroundColor: 'var(--color-background)', padding: '0.75rem', borderRadius: 'var(--radius-md)', marginBottom: '1rem', fontSize: '0.9rem', border: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Starting Bid: <strong>₹{item.minimumBid}</strong></span>
+                    <span>Highest Bid: <strong>₹{item.highestBid || 'No bids'}</strong></span>
+                  </div>
 
-                  {/* Bids on this item */}
-                  <div className="bids-section">
-                    <h4>Bids on this item</h4>
-                    {item.bids && item.bids.length > 0 ? (
-                      <div className="bids-list">
-                        {item.bids.map(bid => (
-                          <div key={bid.id} className="bid-item">
-                            <div className="bid-info">
-                              <span className="bidder">{bid.bidder_email}</span>
-                              <span className="bid-amount">${bid.amount}</span>
-                              <span className={getStatusBadge(bid.status)}>{bid.status}</span>
-                            </div>
-                            {bid.status === 'PENDING' && (
-                              <div className="bid-actions">
-                                <button
-                                  onClick={() => acceptBid(item.id, bid.id)}
-                                  className="accept-button"
-                                >
-                                  Accept & Sell
-                                </button>
-                                <button
-                                  type="button"
-                                  className="reject-bid-button"
-                                  onClick={() => rejectBid(item.id, bid.id)}
-                                >
-                                  Reject
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
+                  {/* Bids List */}
+                  <div className="bids-list-box" style={{ marginTop: '1rem' }}>
+                    <h4 style={{ margin: '0 0 0.5rem 0', fontSize: '0.95rem' }}>Offers Received ({item.bids?.length || 0})</h4>
+                    {(!item.bids || item.bids.length === 0) ? (
+                      <p className="muted" style={{ fontSize: '0.875rem' }}>No offers placed yet.</p>
                     ) : (
-                      <p className="no-bids">No bids yet</p>
+                      <ul style={{ listStyle: 'none', padding: '0', display: 'grid', gap: '0.5rem' }}>
+                        {item.bids.map(bid => (
+                          <li key={bid.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0.5rem', backgroundColor: 'var(--color-background)', borderRadius: 'var(--radius-sm)', fontSize: '0.875rem' }}>
+                            <span>{bid.bidder_email} - <strong>₹{bid.amount}</strong></span>
+                            <div style={{ display: 'flex', gap: '0.25rem' }}>
+                              {(bid.status === 'PENDING' || bid.status === 'ACTIVE') && item.status === 'LISTED' && (
+                                <>
+                                  <button onClick={() => handleAcceptBid(item.id, bid.id)} style={{ backgroundColor: 'var(--color-primary)', color: 'var(--color-surface)', border: 'none', padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.75rem' }}>
+                                    Accept
+                                  </button>
+                                  <button onClick={() => handleRejectBid(item.id, bid.id)} style={{ backgroundColor: 'none', border: '1px solid var(--color-border)', color: 'var(--color-text-secondary)', padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)', cursor: 'pointer', fontSize: '0.75rem' }}>
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                              {bid.status !== 'PENDING' && bid.status !== 'ACTIVE' && (
+                                <span className={getStatusBadgeClass(bid.status)} style={{ fontSize: '0.75rem', padding: '0.1rem 0.3rem' }}>{bid.status}</span>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
                     )}
                   </div>
                 </div>
@@ -388,21 +281,23 @@ export default function MarketplaceSection({ user, refreshKey, onBidPlaced }) {
         </div>
       )}
 
-      {/* My Bids */}
+      {/* Tab: MY BIDS */}
       {activeSubTab === 'my-bids' && (
-        <div className="my-bids-grid">
+        <div className="my-bids-grid" style={{ display: 'grid', gap: '1.5rem', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>
           {myBids.length === 0 ? (
-            <div className="empty-state">You haven't placed any bids</div>
+            <div className="empty-state" style={{ gridColumn: '1/-1', textAlign: 'center', padding: '3rem 1rem', color: 'var(--color-text-muted)' }}>
+              You haven't placed any bids yet.
+            </div>
           ) : (
             myBids.map(bid => (
-              <div key={bid.id} className="my-bid-card">
-                <div className="bid-header">
-                  <h3>{bid.item_description}</h3>
-                  <span className={getStatusBadge(bid.status)}>{bid.status}</span>
+              <div key={bid.id} className="my-bid-card" style={{ backgroundColor: 'var(--color-surface)', border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg)', padding: '1.5rem', boxShadow: 'var(--shadow-sm)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+                  <h3 style={{ margin: '0', fontSize: '1.1rem', color: 'var(--color-primary)' }}>{bid.item_description}</h3>
+                  <span className={getStatusBadgeClass(bid.status)} style={{ padding: '0.25rem 0.5rem', borderRadius: 'var(--radius-sm)', fontSize: '0.75rem', fontWeight: '600' }}>{bid.status}</span>
                 </div>
-                <div className="bid-details">
-                  <p className="bid-amount">Your bid: ${bid.amount}</p>
-                  <p className="seller-info">Seller: {bid.seller_email}</p>
+                <div style={{ fontSize: '0.9rem' }}>
+                  <p style={{ margin: '0 0 0.5rem 0' }}>Your Bid Offer: <strong>₹{bid.amount}</strong></p>
+                  <p style={{ margin: '0', color: 'var(--color-text-muted)', fontSize: '0.8rem' }}>Seller Contact: {bid.seller_email}</p>
                 </div>
               </div>
             ))
@@ -411,4 +306,16 @@ export default function MarketplaceSection({ user, refreshKey, onBidPlaced }) {
       )}
     </div>
   );
+
+  function getStatusBadgeClass(status) {
+    const statusClasses = {
+      'PENDING': 'status-pending',
+      'ACTIVE': 'status-pending',
+      'ACCEPTED': 'status-accepted',
+      'REJECTED': 'status-rejected',
+      'SOLD': 'status-sold',
+      'AVAILABLE': 'status-accepted'
+    };
+    return `status-badge ${statusClasses[status] || 'status-pending'}`;
+  }
 }

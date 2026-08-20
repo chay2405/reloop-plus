@@ -3,30 +3,30 @@
 }
 
 :root {
-  /* Green sustainability theme */
-  --color-primary: #059669;
-  --color-primary-light: #10b981;
-  --color-primary-dark: #047857;
-  --color-secondary: #10b981;
-  --color-accent: #34d399;
-  --color-success: #059669;
-  --color-success-light: #10b981;
-  --color-warning: #d97706;
-  --color-danger: #dc2626;
-  --color-background: #f0fdf4;
-  --color-surface: #ffffff;
-  --color-surface-alt: #ecfdf5;
-  --color-border: #bbf7d0;
-  --color-border-dark: #86efac;
-  --color-text-primary: #064e3b;
-  --color-text-secondary: #047857;
-  --color-text-muted: #6b7280;
-  --shadow-sm: 0 1px 2px 0 rgb(5 150 105 / 0.08);
-  --shadow-md: 0 4px 6px -1px rgb(5 150 105 / 0.12), 0 2px 4px -2px rgb(5 150 105 / 0.08);
-  --shadow-lg: 0 10px 15px -3px rgb(5 150 105 / 0.15), 0 4px 6px -4px rgb(5 150 105 / 0.1);
-  --radius-sm: 0.375rem;
-  --radius-md: 0.5rem;
-  --radius-lg: 0.75rem;
+  /* LIVING LOOP - Sustainability Palette */
+  --color-primary: #1b4332;       /* Deep Forest Green */
+  --color-primary-light: #2d6a4f; /* Leaf Green */
+  --color-primary-dark: #081c15;  /* Dark Forest Green */
+  --color-secondary: #40916c;    /* Earthy Sage */
+  --color-accent: #74c69d;       /* Soft Mint Sage */
+  --color-success: #2d6a4f;
+  --color-success-light: #40916c;
+  --color-warning: #b78628;      /* Gold Earthy Warning */
+  --color-danger: #9e2a2b;       /* Terracotta Earthy Danger */
+  --color-background: #faf8f5;   /* Warm Ivory */
+  --color-surface: #ffffff;      /* White Cards */
+  --color-surface-alt: #f1ede6;  /* Soft Warm Neutral */
+  --color-border: #e2dacb;       /* Earthy Sand Border */
+  --color-border-dark: #cdbfa8;  /* Deeper Sand Border */
+  --color-text-primary: #081c15; /* Dark Forest Charcoal */
+  --color-text-secondary: #1b4332;
+  --color-text-muted: #6b7c72;   /* Muted Slate Green */
+  --shadow-sm: 0 2px 4px rgb(8 28 21 / 0.04);
+  --shadow-md: 0 4px 12px rgb(8 28 21 / 0.06);
+  --shadow-lg: 0 16px 32px rgb(8 28 21 / 0.08);
+  --radius-sm: 0.5rem;           /* Generous rounded corners */
+  --radius-md: 0.75rem;
+  --radius-lg: 1.25rem;
   --spacing-xs: 0.5rem;
   --spacing-sm: 0.75rem;
   --spacing-md: 1rem;

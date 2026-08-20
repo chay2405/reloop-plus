@@ -1,0 +1,284 @@
+### Reloop Plus – REST Client Endpoint Tests
+
+@baseUrl = http://localhost:3001/api
+@userA_email = usera@example.com
+@userB_email = userb@example.com
+@password = password123
+
+# ==========================================
+# 1. AUTHENTICATION & REGISTRATION
+# ==========================================
+
+### Register User A
+# @name registerUserA
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "usera_new@example.com",
+  "password": "password123",
+  "role": "USER",
+  "name": "Chaitanya New A",
+  "phone": "9999999999",
+  "address": "999 Leafy Lane"
+}
+
+### Login User A
+# @name loginUserA
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{userA_email}}",
+  "password": "{{password}}"
+}
+
+### Save User A Token
+@userA_token = {{loginUserA.response.body.data.token}}
+
+
+### Login User B
+# @name loginUserB
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "{{userB_email}}",
+  "password": "{{password}}"
+}
+
+### Save User B Token
+@userB_token = {{loginUserB.response.body.data.token}}
+
+
+### Register Worker (Repairer)
+POST {{baseUrl}}/auth/register
+Content-Type: application/json
+
+{
+  "email": "repairer_new@example.com",
+  "password": "password123",
+  "role": "WORKER",
+  "workerType": "REPAIRER",
+  "name": "Alex Fixer New",
+  "phone": "7777777777",
+  "location": "Within 3 miles"
+}
+
+### Login Worker (Repairer)
+# @name loginRepairer
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "repairer@example.com",
+  "password": "{{password}}"
+}
+
+### Save Repairer Token
+@repairer_token = {{loginRepairer.response.body.data.token}}
+
+
+### Login Worker (Recycler)
+# @name loginRecycler
+POST {{baseUrl}}/auth/login
+Content-Type: application/json
+
+{
+  "email": "recycler@example.com",
+  "password": "{{password}}"
+}
+
+### Save Recycler Token
+@recycler_token = {{loginRecycler.response.body.data.token}}
+
+# ==========================================
+# 2. AI RECOMMENDATION & ITEM MIGRATION
+# ==========================================
+
+### Analyze Item (User A)
+# @name analyzeItem
+POST {{baseUrl}}/ai/recommend
+Authorization: Bearer {{userA_token}}
+Content-Type: application/json
+
+{
+  "description": "My old washing machine still turns on but makes loud spinning noises and stops sometimes.",
+  "category": "Appliances",
+  "condition": "Fair",
+  "age": "3 years"
+}
+
+### Save Item ID
+@itemId = {{analyzeItem.response.body.data.itemId}}
+
+# ==========================================
+# 3. RESALE HUB FLOW
+# ==========================================
+
+### List Item for Resale (User A)
+# @name createListing
+POST {{baseUrl}}/resale/items
+Authorization: Bearer {{userA_token}}
+Content-Type: application/json
+
+{
+  "itemId": "{{itemId}}",
+  "title": "Samsung Washing Machine",
+  "description": "Powers on but has spinning noises. Good for repair.",
+  "minimumBid": 5000
+}
+
+### Save Listing ID
+@listingId = {{createListing.response.body.data.id}}
+
+### Fetch Global Marketplace (User B)
+# Note: User B should see User A's listing. User A should NOT see it.
+GET {{baseUrl}}/resale/marketplace
+Authorization: Bearer {{userB_token}}
+
+### Place Bid (User B)
+# Note: Should succeed because User B != Seller
+POST {{baseUrl}}/resale/bid
+Authorization: Bearer {{userB_token}}
+Content-Type: application/json
+
+{
+  "listingId": "{{listingId}}",
+  "amount": 5500
+}
+
+### Place Bid on Own Listing (User A)
+# Note: Should fail (400) because User A is the owner
+POST {{baseUrl}}/resale/bid
+Authorization: Bearer {{userA_token}}
+Content-Type: application/json
+
+{
+  "listingId": "{{listingId}}",
+  "amount": 6000
+}
+
+### Fetch My Listed Items (User A)
+# @name myListedItems
+GET {{baseUrl}}/resale/my-items
+Authorization: Bearer {{userA_token}}
+
+### Save Bid ID
+@bidId = {{myListedItems.response.body.data[0].bids[0].id}}
+
+### Accept Bid (User A)
+POST {{baseUrl}}/resale/accept-bid
+Authorization: Bearer {{userA_token}}
+Content-Type: application/json
+
+{
+  "listingId": "{{listingId}}",
+  "bidId": "{{bidId}}"
+}
+
+# ==========================================
+# 4. REPAIR SERVICES WORKFLOW
+# ==========================================
+
+### Get Available Workers (User A)
+GET {{baseUrl}}/workers?type=REPAIRER
+Authorization: Bearer {{userA_token}}
+
+### Create Repair Request (User A)
+# @name createRepair
+POST {{baseUrl}}/repair/requests
+Authorization: Bearer {{userA_token}}
+Content-Type: application/json
+
+{
+  "description": "Fix my Asus Laptop screen crack.",
+  "serviceType": "WORKSHOP",
+  "location": "123 Leafy Lane"
+}
+
+### Save Repair Request ID
+@repairId = {{createRepair.response.body.data.id}}
+
+### Fetch Available Jobs (Worker - Repairer)
+GET {{baseUrl}}/repair/requests/available
+Authorization: Bearer {{repairer_token}}
+
+### Accept Repair Ticket (Worker)
+POST {{baseUrl}}/repair/requests/{{repairId}}/accept
+Authorization: Bearer {{repairer_token}}
+
+### Update Repair Progress Timeline (Worker)
+PATCH {{baseUrl}}/repair/requests/{{repairId}}/status
+Authorization: Bearer {{repairer_token}}
+Content-Type: application/json
+
+{
+  "status": "IN_PROGRESS"
+}
+
+### Complete Repair Ticket (Worker)
+PATCH {{baseUrl}}/repair/requests/{{repairId}}/status
+Authorization: Bearer {{repairer_token}}
+Content-Type: application/json
+
+{
+  "status": "COMPLETED"
+}
+
+# ==========================================
+# 5. RECYCLING WORKFLOW
+# ==========================================
+
+### Create Recycle Request (User A)
+# @name createRecycle
+POST {{baseUrl}}/recycle/requests
+Authorization: Bearer {{userA_token}}
+Content-Type: application/json
+
+{
+  "description": "Old obsolete broken scanner, e-waste.",
+  "choice": "VALUE",
+  "location": "123 Leafy Lane",
+  "materialType": "E-Waste"
+}
+
+### Save Recycle Request ID
+@recycleId = {{createRecycle.response.body.data.id}}
+
+### Fetch Available Recycle Jobs (Worker - Recycler)
+GET {{baseUrl}}/recycle/requests/available
+Authorization: Bearer {{recycler_token}}
+
+### Accept Recycle Ticket (Worker)
+POST {{baseUrl}}/recycle/requests/{{recycleId}}/accept
+Authorization: Bearer {{recycler_token}}
+
+### Update Recycle Progress Timeline (Worker)
+PATCH {{baseUrl}}/recycle/requests/{{recycleId}}/status
+Authorization: Bearer {{recycler_token}}
+Content-Type: application/json
+
+{
+  "status": "COMPLETED"
+}
+
+# ==========================================
+# 6. NOTIFICATIONS, HISTORY & TRANSACTIONS
+# ==========================================
+
+### Fetch User History (User A)
+GET {{baseUrl}}/user/history
+Authorization: Bearer {{userA_token}}
+
+### Fetch User Notifications (User A)
+GET {{baseUrl}}/notifications
+Authorization: Bearer {{userA_token}}
+
+### Fetch User Activity Log Feed (User A)
+GET {{baseUrl}}/activity
+Authorization: Bearer {{userA_token}}
+
+### Fetch User Simulated Transactions (User A)
+GET {{baseUrl}}/transactions
+Authorization: Bearer {{userA_token}}

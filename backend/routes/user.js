@@ -1,80 +1,81 @@
 import { Router } from 'express';
-import { items } from './resale.js';
-import { repairRequests } from './repair.js';
-import { recycleRequests } from './recycle.js';
+import { authenticateUser } from '../middleware/auth.js';
+import ResaleListing from '../models/ResaleListing.js';
+import RepairRequest from '../models/RepairRequest.js';
+import RecycleRequest from '../models/RecycleRequest.js';
+import Bid from '../models/Bid.js';
 
 const router = Router();
 
-// Token format: mock-{userId}-{timestamp}
-function getUserIdFromAuth(req) {
-  const authHeader = req.headers.authorization;
-  if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
-  const token = authHeader.substring(7);
-  const parts = token.split('-');
-  return parts.length >= 2 ? parts[1] : null;
-}
+// Aggregate history from resale (SOLD), repair, and recycle
+router.get('/history', authenticateUser, async (req, res) => {
+  const uid = req.user.id;
 
-// Aggregate real history from resale (sold), repair, recycle
-router.get('/history', (req, res) => {
-  const userId = getUserIdFromAuth(req);
-  if (!userId) return res.status(401).json({ error: 'Authorization required' });
+  try {
+    const history = [];
 
-  const history = [];
+    // 1. Resale: sold listings owned by user
+    const listings = await ResaleListing.find({ sellerId: uid, status: 'SOLD' }).populate('itemId');
+    for (const l of listings) {
+      let buyerEmail = '';
+      if (l.winningBidId) {
+        const winningBid = await Bid.findById(l.winningBidId).populate('bidderId', 'email');
+        buyerEmail = winningBid?.bidderId?.email || 'buyer@example.com';
+      }
 
-  const uid = String(userId);
-  // Resale: sold items owned by user
-  items
-    .filter((i) => String(i.userId) === uid && i.status === 'SOLD')
-    .forEach((i) => {
       history.push({
-        id: `resale-${i.id}`,
+        id: `resale-${l._id}`,
         type: 'RESALE',
-        description: i.description,
-        category: i.category,
-        condition: i.condition,
-        status: i.status,
-        final_price: i.final_price,
-        buyer_email: i.buyer_email,
-        created_at: i.createdAt,
+        description: l.title || l.description,
+        category: l.category,
+        condition: l.condition,
+        status: l.status,
+        final_price: l.highestBid,
+        buyer_email: buyerEmail,
+        created_at: l.createdAt
       });
-    });
+    }
 
-  // Repair requests by user
-  repairRequests
-    .filter((r) => String(r.userId) === uid)
-    .forEach((r) => {
+    // 2. Repair requests by user
+    const repairs = await RepairRequest.find({ userId: uid }).populate('workerId');
+    for (const r of repairs) {
       history.push({
-        id: `repair-${r.id}`,
+        id: `repair-${r._id}`,
         type: 'REPAIR',
         description: r.description,
-        category: r.category,
-        condition: r.condition,
+        category: null,
+        condition: null,
         status: r.status,
-        worker_notes: r.workerNotes || null,
+        worker_notes: r.status === 'COMPLETED' ? 'Completed successfully' : null,
         estimated_completion: r.updatedAt,
-        created_at: r.createdAt,
+        created_at: r.createdAt
       });
-    });
+    }
 
-  // Recycle requests by user
-  recycleRequests
-    .filter((r) => String(r.userId) === uid)
-    .forEach((r) => {
+    // 3. Recycle requests by user
+    const recycles = await RecycleRequest.find({ userId: uid }).populate('workerId');
+    for (const r of recycles) {
       history.push({
-        id: `recycle-${r.id}`,
+        id: `recycle-${r._id}`,
         type: 'RECYCLE',
         description: r.description,
-        category: r.category,
-        condition: r.condition,
+        category: r.materialType || null,
+        condition: null,
         status: r.status,
-        recycling_center: r.recyclingCenter || null,
-        environmental_impact: r.environmentalImpact || null,
-        created_at: r.createdAt,
+        recycling_center: r.workerId ? r.workerId.name : null,
+        environmental_impact: r.status === 'COMPLETED' ? 'Materials recovered responsibly' : null,
+        created_at: r.createdAt
       });
-    });
+    }
 
-  history.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  res.json(history);
+    // Sort newest first
+    history.sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
+
+    res.json({ success: true, data: history });
+  } catch (err) {
+    console.error('History Route Error:', err);
+    res.status(500).json({ success: false, message: 'Failed to aggregate past history' });
+  }
 });
 
 export default router;
