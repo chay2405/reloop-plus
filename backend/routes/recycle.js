@@ -229,6 +229,7 @@ router.post('/requests/:id/accept', authenticateUser, async (req, res) => {
 
     request.workerId = worker._id;
     request.status = 'ACCEPTED';
+    request.estimatedValue = worker.estimatedValue || 200;
     request.updatedAt = new Date();
     await request.save();
 

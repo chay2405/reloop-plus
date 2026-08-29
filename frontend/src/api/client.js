@@ -23,6 +23,12 @@ export async function request(url, options = {}) {
     headers
   });
 
+  if (res.status === 401) {
+    localStorage.removeItem('reloop_user');
+    window.location.href = '/login';
+    throw new Error('Session expired or invalid token. Please log in again.');
+  }
+
   let data;
   try {
     data = await res.json();

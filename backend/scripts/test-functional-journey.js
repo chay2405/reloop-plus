@@ -1,6 +1,6 @@
 const BASE_URL = 'http://localhost:3001/api';
 
-const UNIQUE_SUFFIX = '1102';
+const UNIQUE_SUFFIX = String(Date.now());
 const USER_A_EMAIL = `reloop.user.a.${UNIQUE_SUFFIX}@test.com`;
 const USER_B_EMAIL = `reloop.user.b.${UNIQUE_SUFFIX}@test.com`;
 const REPAIR_EMAIL = `reloop.repair.${UNIQUE_SUFFIX}@test.com`;

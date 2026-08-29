@@ -1,10 +1,7 @@
 import { useState, useEffect } from 'react';
-import { getWorkers } from '../api/workers';
 import { createRecycleRequest, getRecycleRequests } from '../api/recycle';
 
 export default function RecycleRequest({ user, item, aiResult, onDone }) {
-  const [recyclers, setRecyclers] = useState([]);
-  const [selectedRecycler, setSelectedRecycler] = useState(null);
   const [description, setDescription] = useState(item?.description || '');
   const [choice, setChoice] = useState('RESPONSIBLE'); // 'RESPONSIBLE' | 'VALUE'
   const [location, setLocation] = useState(user?.address || '');
@@ -22,11 +19,7 @@ export default function RecycleRequest({ user, item, aiResult, onDone }) {
   async function loadRecycleData() {
     try {
       setLoading(true);
-      const [workersList, requestsList] = await Promise.all([
-        getWorkers('RECYCLER'),
-        getRecycleRequests({ userId: user.id })
-      ]);
-      setRecyclers(workersList || []);
+      const requestsList = await getRecycleRequests({ userId: user.id });
       setMyRecycles(requestsList || []);
     } catch (err) {
       console.error('Failed to load recycle info:', err.message);
@@ -50,15 +43,13 @@ export default function RecycleRequest({ user, item, aiResult, onDone }) {
       await createRecycleRequest({
         itemId: item?.itemId || undefined,
         description: description,
-        workerId: selectedRecycler || undefined,
         choice,
         location,
         materialType
       });
       
-      setSuccess('Recycling request submitted successfully!');
+      setSuccess('Recycling request submitted successfully! It has been broadcast to all recycling centers.');
       setDescription('');
-      setSelectedRecycler(null);
       
       const requestsList = await getRecycleRequests({ userId: user.id });
       setMyRecycles(requestsList || []);
@@ -110,21 +101,6 @@ export default function RecycleRequest({ user, item, aiResult, onDone }) {
               rows={3}
               required
             />
-          </div>
-
-          <div className="form-group">
-            <label>Select Recycler</label>
-            <select
-              value={selectedRecycler || ''}
-              onChange={(e) => setSelectedRecycler(e.target.value || null)}
-            >
-              <option value="">— Select Available Center (Optional) —</option>
-              {recyclers.map((r) => (
-                <option key={r._id} value={r._id}>
-                  {r.name} - Rating: {r.rating}⭐ - Materials: {r.acceptedMaterials} - Est: ₹{r.estimatedValue}
-                </option>
-              ))}
-            </select>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
@@ -216,7 +192,7 @@ export default function RecycleRequest({ user, item, aiResult, onDone }) {
               <li key={rec.id} style={{ border: '1px solid var(--color-border)', borderRadius: 'var(--radius-lg)', padding: '1.25rem', backgroundColor: 'var(--color-background)' }}>
                 <p style={{ margin: '0 0 0.25rem 0', fontWeight: '600', fontSize: '1rem' }}>{rec.description}</p>
                 <p style={{ margin: '0 0 1.25rem 0', fontSize: '0.85rem', color: 'var(--color-text-secondary)' }}>
-                  Recycler Center: {rec.workerName || 'Awaiting Recycler'} {rec.userChoice === 'RECEIVE_ESTIMATED_VALUE' && `· Cash Back: ₹${rec.estimatedValue}`}
+                  Recycler Center: {rec.workerName || 'Awaiting Recycler (Rapido Mode)'} {rec.userChoice === 'RECEIVE_ESTIMATED_VALUE' && `· Cash Back: ₹${rec.estimatedValue}`}
                 </p>
 
                 {/* Circular Journey Timeline */}
