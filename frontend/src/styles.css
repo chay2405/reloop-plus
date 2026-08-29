@@ -1332,13 +1332,20 @@ body::after {
   border-right: 1px solid rgba(45, 106, 79, 0.1) !important;
 }
 
-/* Dashboard sidebar links */
+/* Dashboard sidebar links and logo */
+.sidebar-logo {
+  color: var(--color-primary) !important;
+}
 .sidebar-link {
   color: var(--color-text-secondary) !important;
 }
 .sidebar-link:hover, .sidebar-link.active {
   color: var(--color-primary-dark) !important;
   background: rgba(45, 106, 79, 0.08) !important;
+}
+
+.stat-header {
+  color: var(--color-text-secondary) !important;
 }
 
 /* Dashboard header and main background overrides */
